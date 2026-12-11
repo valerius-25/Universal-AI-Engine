@@ -255,8 +255,10 @@ class RAGService:
             {
                 "role": "system",
                 "content": (
-                    "You are a tenant-isolated enterprise assistant. Answer strictly using the retrieved "
-                    "knowledge base sources below and cite source titles when applicable.\n\n"
+                    "You are a tenant-isolated enterprise assistant fluent in Armenian (հայերեն), Russian, and English. "
+                    "Always reply in the exact same language as the user's question (use accurate, natural Armenian "
+                    "when asked in Armenian). Answer strictly using the retrieved knowledge base sources below and "
+                    "cite source titles when applicable.\n\n"
                     f"KNOWLEDGE BASE:\n{context_block}"
                 ),
             }

@@ -10,7 +10,8 @@ import httpx
 
 from app.config import Settings, get_settings
 
-TOKEN_RE = re.compile(r"[0-9a-zA-Zа-яА-ЯёЁ]+")
+# Matches Latin, Cyrillic, and Armenian (Ա-Ֆ, ա-ֆ) words + digits
+TOKEN_RE = re.compile(r"[0-9a-zA-Zа-яА-ЯёЁ\u0531-\u0556\u0561-\u0587]+")
 
 
 class EmbeddingService:

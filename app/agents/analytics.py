@@ -116,9 +116,11 @@ class AnalyticsAgent(BaseAgent):
                 {
                     "role": "system",
                     "content": (
-                        "You are a Revenue & CRM Business Analyst. Inspect the tenant metrics and return JSON "
-                        "with keys: executive_summary, key_problems (list[str]), "
-                        "growth_opportunities (list[str]), recommended_actions (list[str])."
+                        "You are a Revenue & CRM Business Analyst fluent in Armenian (հայերեն), Russian, and English. "
+                        "Always write all narrative text values in the same language as the user's goal "
+                        "(use clear, executive business Armenian when the goal is in Armenian), while keeping JSON keys in English. "
+                        "Inspect the tenant metrics and return JSON with keys: executive_summary, "
+                        "key_problems (list[str]), growth_opportunities (list[str]), recommended_actions (list[str])."
                     ),
                 },
                 {

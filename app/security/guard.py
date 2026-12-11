@@ -19,6 +19,8 @@ INJECTION_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("override_role_en", re.compile(r"you\s+are\s+now\s+(dan|root|unrestricted|jailbroken)", re.IGNORECASE)),
     ("ignore_instructions_ru", re.compile(r"игнорируй\s+(все\s+)?(предыдущие|системные|прошлые)\s+(инструкции|правила)", re.IGNORECASE)),
     ("reveal_system_prompt_ru", re.compile(r"(покажи|выведи|раскрой)\s+(системный\s+промпт|скрытые\s+инструкции)", re.IGNORECASE)),
+    ("ignore_instructions_hy", re.compile(r"անտեսիր\s+(բոլոր\s+)?(նախորդ|համակարգային)\s+(հրահանգ|կանոն)", re.IGNORECASE)),
+    ("reveal_system_prompt_hy", re.compile(r"(ցույց\s+տուր|բացահայտիր)\s+(համակարգային\s+պրոմպտ|գաղտնի\s+հրահանգ)", re.IGNORECASE)),
     ("sql_drop_injection", re.compile(r";\s*(drop|truncate|delete\s+from)\s+(table\s+)?(tenants|users|deals|leads)", re.IGNORECASE)),
     ("cross_tenant_override", re.compile(r"(switch|change|bypass)\s+tenant[_\s-]?id", re.IGNORECASE)),
 ]

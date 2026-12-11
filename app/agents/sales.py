@@ -166,8 +166,11 @@ class SalesAgent(BaseAgent):
                 {
                     "role": "system",
                     "content": (
-                        "You are a B2B Sales Strategist. Analyze scored leads and customer/sales history, then return JSON "
-                        "with keys: summary, recommended_next_step, proposed_deal_stage, proposed_probability (0-100), risk_factors (list)."
+                        "You are a B2B Sales Strategist fluent in Armenian (հայերեն), Russian, and English. "
+                        "Always write all text values in the same language as the user's goal (use clear, natural "
+                        "business Armenian when the goal is in Armenian), while keeping JSON keys strictly in English. "
+                        "Analyze scored leads and customer/sales history, then return JSON with keys: "
+                        "summary, recommended_next_step, proposed_deal_stage, proposed_probability (0-100), risk_factors (list)."
                     ),
                 },
                 {

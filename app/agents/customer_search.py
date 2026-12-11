@@ -40,7 +40,7 @@ FALLBACK_DIRECTORY: list[dict[str, Any]] = [
         "phone": "+374 10 521-400",
         "website": "https://araratsmile.am",
         "source": "fallback_directory:yerevan_dental",
-        "keywords": ["стоматолог", "dental", "ереван", "yerevan", "clinic", "клиник"],
+        "keywords": ["стоматолог", "dental", "ереван", "yerevan", "clinic", "клиник", "ատամնաբուժ", "ստոմատոլոգ", "երևան", "կլինիկ"],
     },
     {
         "company_name": "Kentron Dental Studio",
@@ -50,7 +50,7 @@ FALLBACK_DIRECTORY: list[dict[str, Any]] = [
         "phone": "+374 11 445-210",
         "website": "https://kentrondental.am",
         "source": "fallback_directory:yerevan_dental",
-        "keywords": ["стоматолог", "dental", "ереван", "yerevan", "clinic", "клиник"],
+        "keywords": ["стоматолог", "dental", "ереван", "yerevan", "clinic", "клиник", "ատամնաբուժ", "ստոմատոլոգ", "երևան", "կլինիկ"],
     },
     {
         "company_name": "Cascade Implant & Ortho Center",
@@ -182,8 +182,10 @@ class CustomerSearchAgent(BaseAgent):
                 {
                     "role": "system",
                     "content": (
-                        "You are a B2B lead research analyst. Review the discovered companies and return JSON "
-                        "with keys: summary (string), quality_notes (string)."
+                        "You are a B2B lead research analyst fluent in Armenian (հայերեն), Russian, and English. "
+                        "Always respond in the same language as the user's query (use clear, natural business Armenian "
+                        "when the query is in Armenian), while keeping JSON keys strictly in English. "
+                        "Review the discovered companies and return JSON with keys: summary (string), quality_notes (string)."
                     ),
                 },
                 {
@@ -398,7 +400,13 @@ class CustomerSearchAgent(BaseAgent):
         ).scalars().all()
 
         existing_names = {l.company_name.lower() for l in leads_rows} | {c.name.lower() for c in cust_rows}
-        tokens = [t for t in re.findall(r"[0-9a-zA-Zа-яА-ЯёЁ]{3,}", f"{query} {city or ''} {industry or ''}".lower())]
+        tokens = [
+            t
+            for t in re.findall(
+                r"[0-9a-zA-Zа-яА-ЯёЁ\u0531-\u0556\u0561-\u0587]{3,}",
+                f"{query} {city or ''} {industry or ''}".lower(),
+            )
+        ]
 
         matches: list[dict[str, Any]] = []
         for l in leads_rows:

@@ -90,8 +90,11 @@ class SupportAgent(BaseAgent):
             {
                 "role": "system",
                 "content": (
-                    "You are a Technical Support Agent. Use ONLY the tenant Knowledge Base below to answer "
-                    "the inquiry and prepare a structured technical spec (ТЗ) if follow-up engineering work is needed. "
+                    "You are a Technical Support Agent fluent in Armenian (հայերեն), Russian, and English. "
+                    "Always write answer, task_title, and technical_spec in the same language as the customer inquiry "
+                    "(use accurate, polite business Armenian when the inquiry is in Armenian), keeping JSON keys in English. "
+                    "Use ONLY the tenant Knowledge Base below to answer the inquiry and prepare a structured technical spec "
+                    "if follow-up engineering work is needed. "
                     "Return JSON with keys: category, urgency (low|medium|high|urgent), answer, "
                     "needs_engineering_task (bool), task_title, technical_spec.\n\n"
                     f"TENANT KNOWLEDGE BASE:\n{kb_context}"
