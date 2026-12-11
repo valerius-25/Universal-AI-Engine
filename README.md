@@ -1,0 +1,235 @@
+# Universal AI Agent Engine (MVP)
+
+Мультитенантный backend-движок для автоматизации бизнес-процессов (CRM, лиды, сделки, поддержка, аналитика, RAG) на **Python 3.11+**, **FastAPI**, **PostgreSQL + pgvector**, с приоритетом **Global Cloud API → Backup Cloud APIs → Local Ollama (`llama-3.1-8B`)** и ручным админ-переключателем на локальную модель.
+
+Фронтенд не требуется: весь функционал проверяется через **Swagger UI (`/docs`)**, REST API и `pytest`.
+
+---
+
+## Быстрый старт и перенос на локальный сервер (Docker Compose)
+
+1. Скопируйте проект на ваш сервер и создайте `.env` из шаблона:
+
+```bash
+cp .env.example .env
+# Впишите API-ключи в .env:
+#   CLOUD_LLM_API_KEY    — главный облачный API (например OpenAI / Gemini / DeepSeek)
+#   BACKUP_LLM_1_API_KEY — запасной API #1 (например Groq Free Tier)
+#   BACKUP_LLM_2_API_KEY — запасной API #2 (например OpenRouter :free)
+```
+
+2. Запустите стек (в фоне `-d` для сервера):
+
+```bash
+docker compose up -d --build
+```
+
+Если Ollama установлена прямо на сервере (порт `11434`), контейнер подключится к ней автоматически через `host.docker.internal:11434`.  
+Если нужно поднять Ollama внутри Docker:
+```bash
+docker compose --profile ollama up -d --build
+```
+
+3. При старте автоматически создаются все 17 таблиц БД (включая расширение `pgvector`) и загружаются сиды (`AUTO_SEED_ON_STARTUP=true`).  
+Ручной запуск сидов (идемпотентный):
+
+```bash
+docker compose exec app python -m scripts.seed
+```
+
+4. Откройте Swagger UI: **http://localhost:8000/docs**
+
+### Dev API-ключи из сидов (`X-API-Key`)
+
+| Tenant | User | Role | `X-API-Key` |
+|---|---|---|---|
+| `acme-dental` | `admin@acme-dental.local` | `admin` | `acme-admin-key` |
+| `acme-dental` | `manager@acme-dental.local` | `manager` | `acme-manager-key` |
+| `acme-dental` | `viewer@acme-dental.local` | `viewer` | `acme-viewer-key` |
+| `nordic-saas` | `admin@nordic-saas.local` | `admin` | `nordic-admin-key` |
+
+---
+
+## Локальный запуск и тесты (`pytest`)
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+
+# Запуск всех тестов (использует изолированную async SQLite БД — Docker не обязателен)
+pytest -v
+```
+
+---
+
+## Архитектура
+
+```mermaid
+flowchart TB
+    Client["REST Client / Swagger / Postman (X-API-Key, Idempotency-Key)"]
+    API["FastAPI Layer (Auth, RBAC, Prompt-Injection Guard, Audit Logs)"]
+    Orch["DAG Orchestrator (Kahn Cycle Check, max_steps, asyncio.gather, Retry/Timeout, Resume, HITL)"]
+    Agents["4 Agents: customer_search | sales | support | analytics"]
+    Router["Config-Driven LLM Router (Cloud-First -> Backups -> Local Emergency)"]
+    RAG["RAG & Memory Service (Chunking, Embeddings, Citations)"]
+    Cloud["Primary Global Cloud API (OpenAI / Gemini / DeepSeek)"]
+    Backup["Backup Cloud APIs (Groq / OpenRouter :free)"]
+    Ollama["Local Ollama llama-3.1-8B (Emergency / Admin Override)"]
+    DB[("PostgreSQL 16 + pgvector (17 tenant-isolated tables)")]
+
+    Client --> API
+    API --> Orch
+    API --> RAG
+    API --> DB
+    Orch --> Agents
+    Agents --> Router
+    Agents --> RAG
+    Agents --> DB
+    Router --> Cloud
+    Router -. "429 / 402 / error" .-> Backup
+    Router -. "emergency / admin override" .-> Ollama
+    Router --> DB
+    RAG --> DB
+```
+
+```text
+app/
+├── main.py                  # FastAPI entrypoint + lifespan (init_db, optional auto-seed)
+├── config.py                # Pydantic Settings + YAML defaults loader
+├── db/
+│   ├── session.py           # Async SQLAlchemy 2.0 engine & session_factory
+│   ├── types.py             # EmbeddingVector: native pgvector VECTOR(384) on PG, JSON on SQLite
+│   └── models.py            # 17 таблиц с tenant_id изоляцией
+├── llm/
+│   ├── providers.py         # OllamaProvider, OpenAICompatibleProvider, MockLLMProvider
+│   └── router.py            # Config-driven LLMRouter (DB -> YAML -> env), retry/fallback, llm_usage_logs
+├── orchestrator/
+│   ├── dag.py               # Kahn's topological sort, cycle detection, max_steps, preset DAGs
+│   └── engine.py            # Parallel wave execution (asyncio.gather), retry/timeout, resume, HITL
+├── agents/
+│   ├── base.py              # BaseAgent contract & AgentExecutionContext
+│   ├── customer_search.py   # DuckDuckGo HTML search + fallback directory + bulk HITL
+│   ├── sales.py             # Lead scoring + follow-up CRM task + HITL Deal creation
+│   ├── support.py           # Tenant RAG + citations + conversation memory + CRM task / ТЗ
+│   └── analytics.py         # SQL KPI aggregation over CRM & sales_history + LLM insights
+├── rag/
+│   ├── embeddings.py        # Local hash n-gram embeddings (RU/EN) + Ollama/OpenAI adapters
+│   └── service.py           # Chunking, pgvector cosine distance / SQLite fallback, memory
+├── security/
+│   ├── auth.py              # X-API-Key / Bearer multi-tenant AuthContext
+│   ├── rbac.py              # User roles (admin/manager/agent/viewer) + AGENT_PERMISSIONS matrix
+│   ├── guard.py             # Prompt injection detector (EN/RU) + web text sanitizer
+│   └── audit.py             # Audit log recorder
+└── api/
+    ├── tasks.py             # /tasks, /tasks/{id}, /tasks/{id}/resume, /tasks/{id}/stats, /actions/{id}/decision
+    ├── routing.py           # /routing-configs (динамическая смена моделей без правки кода)
+    ├── rag.py               # /rag/documents, /rag/documents/upload, /rag/query, /rag/sessions/{id}/messages
+    └── crm.py               # /crm/{customers,leads,deals,tasks,messages,sales-history}, /audit-logs
+```
+
+### Ключевые механизмы
+
+1. **Config-driven LLM Router (`app/llm/router.py`) — Cloud-First + Запасные API + Админ-переключатель**
+   - **Порядок работы по умолчанию**:
+     1. Главный облачный API (`openai_compatible`: OpenAI / Gemini / DeepSeek).
+     2. Запасной облачный API #1 (`cloud_backup_1`, например Groq Free Tier) — подключается автоматически при ошибке, таймауте, `429` или `402`.
+     3. Запасной облачный API #2 (`cloud_backup_2`, например OpenRouter `:free`) — подключается автоматически, если запасной #1 тоже недоступен.
+     4. Локальная Ollama (`llama-3.1-8B`) — **только в крайнем случае** (когда все облачные API недоступны/кончились токены) **либо по явному запросу админа**.
+     5. Если недоступны абсолютно все модели (и `ALLOW_MOCK_FALLBACK=false`), система **не выдумывает фейковый ответ**, а честно возвращает `"AI models are currently overloaded. Your request will be processed later."` (статус задачи `deferred` для последующего `/tasks/{id}/resume`, или HTTP `503` для `/rag/query`).
+   - **Команды админа для запуска на локальной модели (`admin` only)**:
+     - На одну задачу: `"force_local_model": true` в `POST /tasks` или `POST /rag/query`.
+     - Глобально для тенанта (кнопка в Swagger): `POST /routing-configs/mode` с `{"mode": "force_local"}` или `{"mode": "cloud_first"}`.
+     - Проверить статус всех провайдеров (без раскрытия ключей): `GET /routing-configs/providers`.
+   - Каждый вызов (успешный, fallback и ошибочный) пишется в `llm_usage_logs` (включая локальные метрики Ollama `tokens_per_second`, `load_time_ms`, `eval_time_ms`); агрегация по задаче доступна в `GET /tasks/{task_id}/stats` (алиас `/tasks/{task_id}/usage`).
+
+2. **DAG Orchestrator (`app/orchestrator/engine.py`)**
+   - Валидация графа через топологическую сортировку Кана: защита от циклов (`Cycle detected`), отсутствующих зависимостей и превышения `max_steps`.
+   - Независимые шаги одной волны выполняются параллельно через `asyncio.gather`, причём каждый шаг получает собственную `AsyncSession` для безопасности при конкурентной работе с `asyncpg`.
+   - `POST /tasks/{id}/resume` перезапускает только `failed`-шаги и их потомков, **не повторяя** уже завершённые (`completed`) шаги.
+   - **Human-in-the-loop (HITL)**: чувствительные действия (`create_deal`, `bulk_create_leads`, либо шаг с `requires_confirmation=true`) переводят шаг и задачу в `waiting_confirmation` и создают `pending_actions`. После `POST /actions/{action_id}/decision` (`approve` / `reject`) действие либо коммитится в CRM с продолжением DAG, либо отклоняется с отменой задачи.
+
+3. **RAG + Memory (`app/rag/service.py`)**
+   - На PostgreSQL используется нативный `pgvector` (`VECTOR(384)` + оператор косинусного расстояния `<=>`) с обязательным `WHERE tenant_id = :tenant_id`.
+   - Ответы возвращают структурированные `citations` (`document_id`, `title`, `source`, `chunk_index`, `score`, `snippet`), а диалоги сохраняются в `conversation_messages`.
+
+4. **Security & Multi-tenancy**
+   - Полная изоляция всех 17 сущностей по `tenant_id` (чужие ID возвращают `404`).
+   - RBAC для пользователей (`admin`, `manager`, `agent`, `viewer`) + матрица прав агентов `AGENT_PERMISSIONS`.
+   - Защита от prompt injection (EN/RU шаблоны) с логированием попыток в `audit_logs`.
+   - Поддержка заголовка `Idempotency-Key` для `POST /tasks`, `POST /crm/leads`, `POST /crm/deals`.
+
+---
+
+## Примеры запросов (curl)
+
+### 1. Поиск стоматологий в Ереване + пайплайн лид → сделка (с HITL)
+```bash
+curl -X POST http://localhost:8000/tasks \
+  -H "X-API-Key: acme-admin-key" \
+  -H "Idempotency-Key: demo-yerevan-001" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "title": "Yerevan Dental Prospecting",
+    "goal": "Найти стоматологии в Ереване и предложить сделку лучшему лиду",
+    "task_type": "lead_to_deal_pipeline",
+    "input_payload": {
+      "query": "стоматологии в Ереване",
+      "city": "Yerevan",
+      "limit": 3,
+      "save_to_crm": true,
+      "propose_deal": true
+    }
+  }'
+```
+
+### 2. Подтверждение `pending_action` (HITL)
+```bash
+curl -X POST http://localhost:8000/actions/<ACTION_ID>/decision \
+  -H "X-API-Key: acme-admin-key" \
+  -H "Content-Type: application/json" \
+  -d '{"decision": "approve", "comment": "Одобрено отделом продаж"}'
+```
+
+### 3. Динамическая смена модели для агента без правки кода
+```bash
+curl -X PUT http://localhost:8000/routing-configs \
+  -H "X-API-Key: acme-admin-key" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "agent_name": "support",
+    "primary_provider": "ollama",
+    "primary_model": "llama-3.1-8B",
+    "fallback_provider": "openai_compatible",
+    "fallback_model": "gpt-4o-mini",
+    "max_retries": 1
+  }'
+```
+
+### 4. Статистика токенов, времени и стоимости задачи
+```bash
+curl http://localhost:8000/tasks/<TASK_ID>/stats \
+  -H "X-API-Key: acme-admin-key"
+```
+
+### 5. Проверка прогресса задачи и продолжение с упавшего шага (`resume`)
+```bash
+curl http://localhost:8000/tasks/<TASK_ID> \
+  -H "X-API-Key: acme-admin-key"
+
+curl -X POST http://localhost:8000/tasks/<TASK_ID>/resume \
+  -H "X-API-Key: acme-admin-key" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+---
+
+## Осознанные компромиссы MVP (скорость vs. production)
+
+1. **Монолит и синхронный запуск DAG по умолчанию**: `POST /tasks` по умолчанию (`execute_immediately=true`) сразу прогоняет DAG в рамках запроса для удобства тестирования через Swagger и `pytest`. В production длинные графы стоит вынести в Celery/ARQ/Temporal worker с webhooks/SSE.
+2. **Автосоздание таблиц вместо Alembic**: для скорости старта схемы поднимаются через `Base.metadata.create_all` (+ `CREATE EXTENSION IF NOT EXISTS vector`). При переходе к production нужно добавить Alembic-миграции и HNSW/IVFFlat-индексы на `document_chunks.embedding`.
+3. **Лёгкие локальные эмбеддинги по умолчанию**: `local_hash` (384-dim n-gram/token hashing) позволяет мгновенно запускать RU/EN RAG без скачивания гигабайтных моделей. Для семантического поиска высокого качества достаточно переключить `EMBEDDING_PROVIDER=ollama` (`OLLAMA_EMBEDDING_MODEL=nomic-embed-text`) или `openai_compatible` в `.env`.
+4. **Аутентификация по API-ключу**: вместо полного OAuth2/JWT + bcrypt реализованы tenant-scoped API-ключи (`X-API-Key`) и RBAC-роли. Это даёт мгновенную проверяемость мультитенантности и прав без boilerplate-кода авторизации.
+5. **Web-поиск `customer_search`**: используется лёгкий DuckDuckGo HTML-парсер без headless-браузера с автоматическим fallback на встроенный справочник при недоступности сети или антибот-ограничениях. В production стоит подключить официальный Search/Places API (Google Places, 2GIS, SerpAPI).
+6. **Базовая защита от prompt injection**: реализована regex-эвристиками (EN/RU) + санитизацией HTML. В production её следует дополнить классификатором на лёгкой модели и строгим разделением data/instruction каналов.

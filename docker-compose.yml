@@ -1,0 +1,77 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: agent_engine_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-agent_engine}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-agent_engine}
+      POSTGRES_DB: ${POSTGRES_DB:-agent_engine}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-agent_engine} -d ${POSTGRES_DB:-agent_engine}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: agent_engine_app
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://agent_engine:agent_engine@db:5432/agent_engine}
+      # 1. Primary Global Cloud LLM
+      CLOUD_LLM_PROVIDER_NAME: ${CLOUD_LLM_PROVIDER_NAME:-openai_compatible}
+      CLOUD_LLM_BASE_URL: ${CLOUD_LLM_BASE_URL:-https://api.openai.com/v1}
+      CLOUD_LLM_API_KEY: ${CLOUD_LLM_API_KEY:-}
+      CLOUD_LLM_DEFAULT_MODEL: ${CLOUD_LLM_DEFAULT_MODEL:-gpt-4o-mini}
+      # 2. Backup Cloud API #1 (e.g. Groq Free Tier)
+      BACKUP_LLM_1_BASE_URL: ${BACKUP_LLM_1_BASE_URL:-https://api.groq.com/openai/v1}
+      BACKUP_LLM_1_API_KEY: ${BACKUP_LLM_1_API_KEY:-}
+      BACKUP_LLM_1_MODEL: ${BACKUP_LLM_1_MODEL:-llama-3.3-70b-versatile}
+      # 3. Backup Cloud API #2 (e.g. OpenRouter Free Tier)
+      BACKUP_LLM_2_BASE_URL: ${BACKUP_LLM_2_BASE_URL:-https://openrouter.ai/api/v1}
+      BACKUP_LLM_2_API_KEY: ${BACKUP_LLM_2_API_KEY:-}
+      BACKUP_LLM_2_MODEL: ${BACKUP_LLM_2_MODEL:-mistralai/mistral-small:free}
+      # 4. Local Ollama (Emergency fallback or Admin explicit override)
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_DEFAULT_MODEL: ${OLLAMA_DEFAULT_MODEL:-llama-3.1-8B}
+      # Production safety: never return fake mock answers; return clean overloaded message
+      ALLOW_MOCK_FALLBACK: ${ALLOW_MOCK_FALLBACK:-false}
+      OVERLOADED_MESSAGE: ${OVERLOADED_MESSAGE:-AI models are currently overloaded. Your request will be processed later.}
+      AUTO_CREATE_TABLES: ${AUTO_CREATE_TABLES:-true}
+      AUTO_SEED_ON_STARTUP: ${AUTO_SEED_ON_STARTUP:-true}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "${APP_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Optional: containerized Ollama on the same server if Ollama is not installed on host:
+  # docker compose --profile ollama up -d --build
+  ollama:
+    image: ollama/ollama:latest
+    container_name: agent_engine_ollama
+    restart: unless-stopped
+    profiles: ["ollama"]
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+volumes:
+  pgdata:
+  ollama_data:

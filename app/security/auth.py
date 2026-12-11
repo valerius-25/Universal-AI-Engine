@@ -1,0 +1,74 @@
+"""Multi-tenant authentication & RBAC FastAPI dependencies."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from fastapi import Depends, Header, HTTPException, Request, status
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.db.models import Tenant, User
+from app.db.session import get_db_session
+from app.security.rbac import has_user_permission
+
+
+@dataclass
+class AuthContext:
+    tenant_id: str
+    tenant_slug: str
+    user_id: str
+    email: str
+    role: str
+    ip_address: str | None = None
+
+
+async def get_auth_context(
+    request: Request,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+    authorization: str | None = Header(default=None, alias="Authorization"),
+    session: AsyncSession = Depends(get_db_session),
+) -> AuthContext:
+    api_key = x_api_key
+    if not api_key and authorization and authorization.lower().startswith("bearer "):
+        api_key = authorization.split(" ", 1)[1].strip()
+
+    if not api_key:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Missing authentication credentials. Provide X-API-Key header.",
+        )
+
+    stmt = (
+        select(User, Tenant)
+        .join(Tenant, User.tenant_id == Tenant.id)
+        .where(User.api_key == api_key, User.is_active.is_(True), Tenant.is_active.is_(True))
+    )
+    row = (await session.execute(stmt)).first()
+    if not row:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid or inactive API key.",
+        )
+    user, tenant = row
+    ip_addr = request.client.host if request.client else None
+    return AuthContext(
+        tenant_id=tenant.id,
+        tenant_slug=tenant.slug,
+        user_id=user.id,
+        email=user.email,
+        role=user.role,
+        ip_address=ip_addr,
+    )
+
+
+def require_permission(permission: str):
+    async def _dependency(auth: AuthContext = Depends(get_auth_context)) -> AuthContext:
+        if not has_user_permission(auth.role, permission):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Role '{auth.role}' lacks required permission '{permission}'.",
+            )
+        return auth
+
+    return _dependency

@@ -1,0 +1,92 @@
+# Config-driven model routing defaults: CLOUD-FIRST architecture.
+#
+# Execution order (default `cloud_first` mode):
+#   1. Primary Global Cloud API (`openai_compatible`, e.g. OpenAI / Gemini / DeepSeek)
+#   2. Backup Cloud API #1 (`cloud_backup_1`, e.g. Groq free tier) — automatic on 429/402/5xx/timeout
+#   3. Backup Cloud API #2 (`cloud_backup_2`, e.g. OpenRouter :free) — automatic on 429/402/5xx/timeout
+#   4. Local Ollama (`ollama` / `llama-3.1-8B`) — ONLY as emergency fallback OR via Admin override!
+#
+# If ALL providers fail and ALLOW_MOCK_FALLBACK=false (production default),
+# the engine returns: "AI models are currently overloaded. Your request will be processed later."
+
+default:
+  primary_provider: openai_compatible
+  primary_model: gpt-4o-mini
+  fallback_provider: ollama
+  fallback_model: llama-3.1-8B
+  temperature: 0.2
+  max_tokens: 1200
+  timeout_seconds: 30
+  max_retries: 1
+
+agents:
+  customer_search:
+    primary_provider: openai_compatible
+    primary_model: gpt-4o-mini
+    fallback_provider: ollama
+    fallback_model: llama-3.1-8B
+    temperature: 0.1
+    max_tokens: 1200
+    timeout_seconds: 25
+    max_retries: 1
+
+  sales:
+    primary_provider: openai_compatible
+    primary_model: gpt-4o-mini
+    fallback_provider: ollama
+    fallback_model: llama-3.1-8B
+    temperature: 0.2
+    max_tokens: 1400
+    timeout_seconds: 30
+    max_retries: 1
+
+  support:
+    primary_provider: openai_compatible
+    primary_model: gpt-4o-mini
+    fallback_provider: ollama
+    fallback_model: llama-3.1-8B
+    temperature: 0.15
+    max_tokens: 1200
+    timeout_seconds: 30
+    max_retries: 1
+
+  analytics:
+    primary_provider: openai_compatible
+    primary_model: gpt-4o-mini
+    fallback_provider: ollama
+    fallback_model: llama-3.1-8B
+    temperature: 0.1
+    max_tokens: 1600
+    timeout_seconds: 35
+    max_retries: 1
+
+# Pricing per 1,000 tokens (USD) for estimated_cost tracking in llm_usage_logs
+pricing_per_1k:
+  ollama:
+    input: 0.0
+    output: 0.0
+  mock:
+    input: 0.0
+    output: 0.0
+  cloud_backup_1:
+    input: 0.0
+    output: 0.0
+  cloud_backup_2:
+    input: 0.0
+    output: 0.0
+  openai_compatible:
+    gpt-4o-mini:
+      input: 0.00015
+      output: 0.00060
+    gpt-4.1-mini:
+      input: 0.00040
+      output: 0.00160
+    deepseek-chat:
+      input: 0.00030
+      output: 0.00120
+    gemini-2.5-flash:
+      input: 0.00075
+      output: 0.00375
+    default:
+      input: 0.00025
+      output: 0.00100
