@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.db.models import (
     CRMTask,
     Customer,
@@ -91,16 +92,17 @@ async def seed_database(session: AsyncSession) -> dict[str, dict[str, str]]:
     await session.flush()
 
     # Default config-driven model routing rows per tenant: Cloud-First -> Backups -> Local Ollama last resort
+    settings = get_settings()
     for tid in (t_acme.id, t_nordic.id):
         session.add(
             ModelRoutingConfig(
                 tenant_id=tid,
                 agent_name="default",
                 task_type=None,
-                primary_provider="openai_compatible",
-                primary_model="gpt-4o-mini",
+                primary_provider=settings.cloud_llm_provider_name,
+                primary_model=settings.cloud_llm_default_model,
                 fallback_provider="ollama",
-                fallback_model="llama-3.1-8B",
+                fallback_model=settings.ollama_default_model,
                 temperature=0.2,
                 max_tokens=1200,
                 timeout_seconds=30.0,

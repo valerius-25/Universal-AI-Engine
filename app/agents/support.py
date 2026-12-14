@@ -115,6 +115,7 @@ class SupportAgent(BaseAgent):
             json_mode=True,
             force_local=ctx.force_local,
             local_model_override=ctx.local_model_override,
+            parallel_slot=ctx.parallel_slot,
             messages=messages,
         )
         parsed = _parse_json_safely(llm_resp.content)

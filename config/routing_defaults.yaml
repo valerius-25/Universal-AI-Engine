@@ -11,7 +11,7 @@
 
 default:
   primary_provider: openai_compatible
-  primary_model: gpt-4o-mini
+  primary_model: gemini-3.5-flash-lite
   fallback_provider: ollama
   fallback_model: llama-3.1-8B
   temperature: 0.2
@@ -22,7 +22,7 @@ default:
 agents:
   customer_search:
     primary_provider: openai_compatible
-    primary_model: gpt-4o-mini
+    primary_model: gemini-3.5-flash-lite
     fallback_provider: ollama
     fallback_model: llama-3.1-8B
     temperature: 0.1
@@ -32,7 +32,7 @@ agents:
 
   sales:
     primary_provider: openai_compatible
-    primary_model: gpt-4o-mini
+    primary_model: gemini-3.5-flash-lite
     fallback_provider: ollama
     fallback_model: llama-3.1-8B
     temperature: 0.2
@@ -42,7 +42,7 @@ agents:
 
   support:
     primary_provider: openai_compatible
-    primary_model: gpt-4o-mini
+    primary_model: gemini-3.5-flash-lite
     fallback_provider: ollama
     fallback_model: llama-3.1-8B
     temperature: 0.15
@@ -52,7 +52,7 @@ agents:
 
   analytics:
     primary_provider: openai_compatible
-    primary_model: gpt-4o-mini
+    primary_model: gemini-3.5-flash-lite
     fallback_provider: ollama
     fallback_model: llama-3.1-8B
     temperature: 0.1
@@ -84,6 +84,9 @@ pricing_per_1k:
     deepseek-chat:
       input: 0.00030
       output: 0.00120
+    gemini-3.5-flash-lite:
+      input: 0.0
+      output: 0.0
     gemini-2.5-flash:
       input: 0.00075
       output: 0.00375

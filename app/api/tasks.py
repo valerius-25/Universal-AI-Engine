@@ -9,7 +9,7 @@ from sqlalchemy.orm import selectinload
 
 from app.api.deps import get_orchestrator
 from app.config import get_settings
-from app.db.models import PendingAction, Task
+from app.db.models import LLMUsageLog, PendingAction, Task
 from app.db.session import get_db_session
 from app.llm.router import LLMRouter
 from app.orchestrator.dag import DAGValidationError, StepSpec, build_preset_steps
@@ -206,6 +206,92 @@ async def resume_task(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
     return TaskResponse.model_validate(task)
+
+
+@router.get("/tasks/{task_id}/dag")
+async def get_task_dag_graph(
+    task_id: str,
+    auth: AuthContext = Depends(require_permission("tasks:read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    """Return structured DAG graph (waves, nodes, edges, parallel flags, LLM provider per step) for visualization."""
+    stmt = (
+        select(Task)
+        .options(selectinload(Task.steps))
+        .where(Task.id == task_id, Task.tenant_id == auth.tenant_id)
+    )
+    task = (await session.execute(stmt)).scalar_one_or_none()
+    if task is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Task not found.")
+
+    usage_rows = (
+        await session.execute(
+            select(LLMUsageLog)
+            .where(LLMUsageLog.tenant_id == auth.tenant_id, LLMUsageLog.task_id == task_id)
+            .order_by(LLMUsageLog.created_at.asc())
+        )
+    ).scalars().all()
+
+    latest_usage_by_step: dict[str, LLMUsageLog] = {}
+    for row in usage_rows:
+        if row.step_id:
+            latest_usage_by_step[row.step_id] = row
+
+    # Compute execution wave depth for each step
+    steps_by_key = {s.step_key: s for s in task.steps}
+    wave_cache: dict[str, int] = {}
+
+    def _wave_of(key: str) -> int:
+        if key in wave_cache:
+            return wave_cache[key]
+        step = steps_by_key[key]
+        deps = step.depends_on or []
+        if not deps:
+            wave_cache[key] = 0
+        else:
+            wave_cache[key] = 1 + max(_wave_of(d) for d in deps if d in steps_by_key)
+        return wave_cache[key]
+
+    waves_map: dict[int, list[str]] = {}
+    nodes: list[dict] = []
+    edges: list[dict] = []
+
+    for s in task.steps:
+        w = _wave_of(s.step_key)
+        waves_map.setdefault(w, []).append(s.step_key)
+        u = latest_usage_by_step.get(s.id)
+        out = s.output_data or {}
+        nodes.append(
+            {
+                "id": s.step_key,
+                "step_id": s.id,
+                "agent_name": s.agent_name,
+                "action": s.action,
+                "status": s.status,
+                "wave": w,
+                "depends_on": list(s.depends_on or []),
+                "provider": (u.provider if u else out.get("provider")),
+                "model_name": (u.model_name if u else out.get("model_name")),
+                "execution_time_ms": u.execution_time_ms if u else None,
+                "parallel_dispatch": (u.metrics_json or {}).get("parallel_dispatch") if u else None,
+                "error_message": s.error_message,
+            }
+        )
+        for dep in s.depends_on or []:
+            edges.append({"from": dep, "to": s.step_key})
+
+    ordered_waves = [waves_map[i] for i in sorted(waves_map.keys())]
+    return {
+        "task_id": task.id,
+        "title": task.title,
+        "task_type": task.task_type,
+        "status": task.status,
+        "total_waves": len(ordered_waves),
+        "has_parallel_steps": any(len(w) > 1 for w in ordered_waves),
+        "waves": ordered_waves,
+        "nodes": nodes,
+        "edges": edges,
+    }
 
 
 @router.get("/tasks/{task_id}/stats")

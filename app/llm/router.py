@@ -93,6 +93,9 @@ class LLMRouter:
         else:
             self.backup_chain = self._build_default_backup_chain()
 
+        # Live counter of concurrent in-flight requests per provider for smart parallel load-balancing
+        self._in_flight: dict[str, int] = {}
+
     def _build_default_backup_chain(self) -> list[tuple[str, str]]:
         chain: list[tuple[str, str]] = []
         if self.settings.backup_llm_1_api_key:
@@ -220,21 +223,26 @@ class LLMRouter:
         *,
         force_local: bool = False,
         local_model_override: str | None = None,
-    ) -> list[tuple[str, str, int, bool]]:
-        """Build ordered execution chain: (provider_name, model_name, max_retries, is_fallback)."""
+        parallel_slot: int = 0,
+    ) -> tuple[list[tuple[str, str, int, bool]], str | None]:
+        """Build ordered execution chain: ([(provider_name, model_name, max_retries, is_fallback)], dispatch_reason)."""
         if force_local:
             # Explicit Admin override: go straight to local Ollama model!
-            return [
-                (
-                    "ollama",
-                    local_model_override or self.settings.ollama_default_model,
-                    max(0, route.max_retries),
-                    False,
-                )
-            ]
+            return (
+                [
+                    (
+                        "ollama",
+                        local_model_override or self.settings.ollama_default_model,
+                        max(0, route.max_retries),
+                        False,
+                    )
+                ],
+                "admin_force_local",
+            )
 
         candidates: list[tuple[str, str, int, bool]] = []
         seen: set[tuple[str, str]] = set()
+        dispatch_reason: str | None = None
 
         def _add(prov: str | None, model: str | None, retries: int, is_fb: bool) -> None:
             if not prov or not model:
@@ -244,8 +252,33 @@ class LLMRouter:
                 seen.add(key)
                 candidates.append((prov, model, retries, is_fb))
 
+        # Smart Parallel Cloud Dispatch:
+        # When 2+ independent tasks/steps run concurrently and Primary Cloud is busy (or slot > 0),
+        # promote an idle Backup Cloud API (e.g. Groq) to run in parallel for faster wall-clock speed!
+        primary_busy = self._in_flight.get(route.primary_provider, 0) > 0
+        if (
+            self.settings.enable_parallel_provider_spread
+            and route.primary_provider != "ollama"
+            and self.backup_chain
+            and (primary_busy or parallel_slot > 0)
+        ):
+            cloud_pool: list[tuple[str, str]] = [(route.primary_provider, route.primary_model)] + list(self.backup_chain)
+            if parallel_slot > 0:
+                chosen_prov, chosen_model = cloud_pool[parallel_slot % len(cloud_pool)]
+                if chosen_prov != route.primary_provider:
+                    dispatch_reason = "parallel_wave_spread"
+                    _add(chosen_prov, chosen_model, max(0, route.max_retries), False)
+            elif primary_busy:
+                # Pick least-loaded (preferably idle) backup cloud provider
+                idle_backup = min(
+                    self.backup_chain,
+                    key=lambda item: self._in_flight.get(item[0], 0),
+                )
+                dispatch_reason = "primary_busy_spillover"
+                _add(idle_backup[0], idle_backup[1], max(0, route.max_retries), False)
+
         # 1. Primary configured provider (global cloud API by default)
-        _add(route.primary_provider, route.primary_model, max(0, route.max_retries), False)
+        _add(route.primary_provider, route.primary_model, max(0, route.max_retries), bool(dispatch_reason))
 
         # 2. Backup cloud APIs (e.g. Groq free tier, OpenRouter free tier) — only if primary wasn't already local-only
         if route.primary_provider != "ollama":
@@ -259,7 +292,7 @@ class LLMRouter:
         if self.settings.allow_mock_fallback:
             _add("mock", "mock-deterministic-v1", 0, True)
 
-        return candidates
+        return candidates, dispatch_reason
 
     async def complete(
         self,
@@ -276,15 +309,17 @@ class LLMRouter:
         max_tokens: int | None = None,
         force_local: bool = False,
         local_model_override: str | None = None,
+        parallel_slot: int = 0,
     ) -> LLMResponse:
         route = await self.resolve_route(session, tenant_id, agent_name, task_type=task_type)
         prompt_text = "\n".join(m.get("content", "") for m in messages)
         est_in_tokens = estimate_tokens(prompt_text)
 
-        candidates = self._build_candidate_chain(
+        candidates, dispatch_reason = self._build_candidate_chain(
             route,
             force_local=force_local,
             local_model_override=local_model_override,
+            parallel_slot=parallel_slot,
         )
 
         last_error: Exception | None = None
@@ -325,6 +360,7 @@ class LLMRouter:
                     metadata={"agent_name": agent_name, "task_type": task_type, "force_local": force_local},
                 )
                 attempt_start = time.perf_counter()
+                self._in_flight[provider_name] = self._in_flight.get(provider_name, 0) + 1
                 try:
                     resp = await asyncio.wait_for(
                         provider.generate(req),
@@ -334,6 +370,8 @@ class LLMRouter:
                     metrics = dict(resp.resource_metrics or {})
                     if force_local:
                         metrics["routing_override"] = "admin_force_local"
+                    if dispatch_reason and not is_fallback:
+                        metrics["parallel_dispatch"] = dispatch_reason
                     await self._log_usage(
                         session,
                         tenant_id=tenant_id,
@@ -381,6 +419,8 @@ class LLMRouter:
                         error_message=str(exc)[:1000],
                     )
                     total_retries += 1
+                finally:
+                    self._in_flight[provider_name] = max(0, self._in_flight.get(provider_name, 1) - 1)
 
         logger.error("All LLM providers exhausted for agent '%s'. Last error: %s", agent_name, last_error)
         raise LLMAllProvidersExhaustedError(self.settings.overloaded_message)

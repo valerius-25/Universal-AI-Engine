@@ -162,6 +162,7 @@ class SalesAgent(BaseAgent):
             json_mode=True,
             force_local=ctx.force_local,
             local_model_override=ctx.local_model_override,
+            parallel_slot=ctx.parallel_slot,
             messages=[
                 {
                     "role": "system",

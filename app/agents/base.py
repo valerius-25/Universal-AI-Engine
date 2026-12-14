@@ -40,6 +40,7 @@ class AgentExecutionContext:
     llm_router: LLMRouter
     force_local: bool = False
     local_model_override: str | None = None
+    parallel_slot: int = 0
 
 
 class BaseAgent(ABC):

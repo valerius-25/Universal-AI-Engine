@@ -6,8 +6,11 @@ import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
+from fastapi.openapi.docs import get_swagger_ui_html
+from fastapi.responses import HTMLResponse
 
 from app.api import crm, rag, routing, tasks
+from app.api.dag_widget import DAG_WIDGET_SNIPPET
 from app.config import get_settings
 from app.db.session import get_db_manager
 
@@ -31,18 +34,128 @@ async def lifespan(_app: FastAPI):
     await db_manager.dispose()
 
 
+SWAGGER_DARK_CSS = """
+<style>
+  html, body, .swagger-ui {
+    background-color: #0b0d12 !important;
+    color: #e6edf3 !important;
+  }
+  .swagger-ui .topbar {
+    background-color: #050608 !important;
+    border-bottom: 1px solid #222733;
+  }
+  .swagger-ui .info .title,
+  .swagger-ui .info p,
+  .swagger-ui .info li,
+  .swagger-ui .opblock-tag,
+  .swagger-ui .opblock-summary-description,
+  .swagger-ui .opblock-summary-path,
+  .swagger-ui .parameter__name,
+  .swagger-ui .parameter__type,
+  .swagger-ui .response-col_status,
+  .swagger-ui .response-col_description,
+  .swagger-ui .tab li,
+  .swagger-ui label,
+  .swagger-ui h4,
+  .swagger-ui h5,
+  .swagger-ui table thead tr th,
+  .swagger-ui table thead tr td,
+  .swagger-ui .model-title,
+  .swagger-ui .model,
+  .swagger-ui .prop-type {
+    color: #e6edf3 !important;
+  }
+  .swagger-ui .scheme-container,
+  .swagger-ui .opblock-section-header,
+  .swagger-ui section.models,
+  .swagger-ui section.models .model-container,
+  .swagger-ui .dialog-ux .modal-ux {
+    background-color: #12161f !important;
+    border-color: #262c3a !important;
+    box-shadow: none !important;
+  }
+  .swagger-ui .opblock {
+    background-color: #12161f !important;
+    border-color: #262c3a !important;
+  }
+  .swagger-ui .opblock .opblock-summary {
+    border-color: #262c3a !important;
+  }
+  .swagger-ui .opblock-description-wrapper p,
+  .swagger-ui .renderedMarkdown p,
+  .swagger-ui .parameter__in {
+    color: #9aa7b8 !important;
+  }
+  .swagger-ui input[type=text],
+  .swagger-ui input[type=password],
+  .swagger-ui input[type=search],
+  .swagger-ui input[type=email],
+  .swagger-ui textarea,
+  .swagger-ui select {
+    background-color: #0d1117 !important;
+    color: #f0f6fc !important;
+    border: 1px solid #30363d !important;
+  }
+  .swagger-ui .highlight-code pre,
+  .swagger-ui pre.microlight,
+  .swagger-ui .responses-inner pre {
+    background-color: #0d1117 !important;
+    color: #e6edf3 !important;
+    border: 1px solid #262c3a !important;
+  }
+  .swagger-ui .btn {
+    color: #e6edf3 !important;
+    border-color: #3b4458 !important;
+    background-color: #181e2a !important;
+  }
+  .swagger-ui .btn.execute {
+    background-color: #1f6feb !important;
+    border-color: #1f6feb !important;
+    color: #ffffff !important;
+  }
+  .swagger-ui .btn.cancel {
+    border-color: #f85149 !important;
+    color: #ff7b72 !important;
+  }
+  .swagger-ui svg.arrow,
+  .swagger-ui .expand-operation svg,
+  .swagger-ui .model-toggle::after {
+    fill: #e6edf3 !important;
+    filter: invert(0.9);
+  }
+  .swagger-ui .opblock-tag {
+    border-bottom: 1px solid #222733 !important;
+  }
+</style>
+"""
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     app = FastAPI(
         title=settings.app_name,
         version="0.1.0",
         description=(
-            "Multi-tenant Universal AI Agent Engine MVP: Config-driven LLM Router (Ollama + Cloud fallback), "
+            "Multi-tenant Universal AI Agent Engine MVP: Config-driven LLM Router (Cloud-First + Backup APIs + Local Ollama fallback), "
             "DAG Orchestrator (parallel execution, resume, HITL confirmation), pgvector RAG + Memory, "
             "and CRM automation agents."
         ),
         lifespan=lifespan,
+        docs_url=None,
     )
+
+    @app.get("/docs", include_in_schema=False)
+    async def custom_dark_swagger_ui() -> HTMLResponse:
+        html = get_swagger_ui_html(
+            openapi_url=app.openapi_url or "/openapi.json",
+            title=f"{settings.app_name} — Swagger UI",
+        )
+        body = (
+            html.body.decode("utf-8")
+            .replace("</head>", f"{SWAGGER_DARK_CSS}\n</head>")
+            .replace("</body>", f"{DAG_WIDGET_SNIPPET}\n</body>")
+        )
+        return HTMLResponse(content=body)
 
     @app.get("/health", tags=["System"])
     async def health() -> dict[str, str]:

@@ -23,19 +23,19 @@ class Settings(BaseSettings):
 
     # 1. Primary Global Cloud LLM (OpenAI / Gemini OpenAI-compatible / DeepSeek / OpenRouter)
     cloud_llm_provider_name: str = "openai_compatible"
-    cloud_llm_base_url: str = "https://api.openai.com/v1"
+    cloud_llm_base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai"
     cloud_llm_api_key: str = ""
-    cloud_llm_default_model: str = "gpt-4o-mini"
+    cloud_llm_default_model: str = "gemini-3.5-flash-lite"
 
     # 2. Backup Cloud API #1 (e.g. Groq Free Tier: https://api.groq.com/openai/v1)
     backup_llm_1_base_url: str = "https://api.groq.com/openai/v1"
     backup_llm_1_api_key: str = ""
-    backup_llm_1_model: str = "llama-3.3-70b-versatile"
+    backup_llm_1_model: str = "openai/gpt-oss-120b"
 
     # 3. Backup Cloud API #2 (e.g. OpenRouter Free Tier: https://openrouter.ai/api/v1)
     backup_llm_2_base_url: str = "https://openrouter.ai/api/v1"
     backup_llm_2_api_key: str = ""
-    backup_llm_2_model: str = "mistralai/mistral-small:free"
+    backup_llm_2_model: str = "nvidia/nemotron-3-ultra-550b-a55b:free"
 
     # 4. Local Ollama (LAST RESORT emergency fallback OR Admin explicit override)
     ollama_base_url: str = "http://localhost:11434"
@@ -49,11 +49,12 @@ class Settings(BaseSettings):
         "AI models are currently overloaded. Your request will be processed later."
     )
 
-    # Orchestrator
+    # Orchestrator & parallel LLM dispatch
     default_max_steps: int = 15
     default_step_timeout_seconds: int = 45
     default_step_max_retries: int = 1
     hitl_bulk_lead_threshold: int = 3
+    enable_parallel_provider_spread: bool = True
 
     # RAG & Embeddings
     embedding_dim: int = 384

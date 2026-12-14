@@ -28,7 +28,7 @@ async def test_cloud_first_default_and_backup_api_failover(test_env):
     t_default = r_default.json()
     assert t_default["status"] == "completed"
     assert t_default["steps"][0]["output_data"]["provider"] == "openai_compatible"
-    assert t_default["steps"][0]["output_data"]["model_name"] == "gpt-4o-mini"
+    assert t_default["steps"][0]["output_data"]["model_name"] == "gemini-3.5-flash-lite"
 
     # 2. Primary Cloud runs out of tokens (HTTP 429/402) -> automatically switches to Backup Cloud #1 (Groq)
     router.register_provider(
@@ -48,7 +48,7 @@ async def test_cloud_first_default_and_backup_api_failover(test_env):
     t_backup = r_backup.json()
     assert t_backup["status"] == "completed"
     assert t_backup["steps"][0]["output_data"]["provider"] == "cloud_backup_1"
-    assert t_backup["steps"][0]["output_data"]["model_name"] == "llama-3.3-70b-versatile"
+    assert t_backup["steps"][0]["output_data"]["model_name"] == "openai/gpt-oss-120b"
 
     # Verify stats via GET /tasks/{id}/stats (and alias /usage)
     stats = (await client.get(f"/tasks/{t_backup['id']}/stats", headers=headers)).json()
@@ -213,3 +213,99 @@ async def test_admin_force_local_override_and_mode_switch_rbac(test_env):
     prov_resp = await client.get("/routing-configs/providers", headers=admin)
     assert prov_resp.status_code == 200
     assert len(prov_resp.json()["backup_chain"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_parallel_wave_spreads_across_two_cloud_providers_and_dag_endpoint(test_env):
+    """2 independent parallel steps use 2 separate cloud LLM APIs (Primary + Backup #1) and render cleanly via /tasks/{id}/dag."""
+    client = test_env["client"]
+    admin = test_env["acme_headers"]
+    nordic = test_env["nordic_headers"]
+
+    resp = await client.post(
+        "/tasks",
+        headers=admin,
+        json={
+            "title": "Parallel 2-Cloud Growth Audit",
+            "goal": "Run analytics and prospecting in parallel on 2 separate cloud APIs, then sales plan",
+            "task_type": "growth_overview_parallel",
+            "input_payload": {
+                "query": "стоматологии в Ереване",
+                "limit": 3,
+                "propose_deal": False,
+                "offline_only": True,
+            },
+        },
+    )
+    assert resp.status_code == 201
+    task = resp.json()
+    assert task["status"] == "completed"
+
+    steps = {s["step_key"]: s for s in task["steps"]}
+    # Wave 1 independent steps used TWO different cloud providers!
+    wave1_providers = {
+        steps["revenue_analytics"]["output_data"]["provider"],
+        steps["market_prospecting"]["output_data"]["provider"],
+    }
+    assert wave1_providers == {"openai_compatible", "cloud_backup_1"}
+
+    # Verify /tasks/{id}/dag returns waves, nodes, edges, and parallel flags
+    dag_resp = await client.get(f"/tasks/{task['id']}/dag", headers=admin)
+    assert dag_resp.status_code == 200
+    dag = dag_resp.json()
+    assert dag["total_waves"] == 2
+    assert dag["has_parallel_steps"] is True
+    assert len(dag["waves"][0]) == 2
+    assert dag["waves"][1] == ["sales_action_plan"]
+    assert len(dag["edges"]) == 2
+
+    # Tenant isolation on /tasks/{id}/dag
+    assert (await client.get(f"/tasks/{task['id']}/dag", headers=nordic)).status_code == 404
+
+    # Verify Swagger UI /docs embeds dark theme & DAG Visualizer popup
+    docs_resp = await client.get("/docs")
+    assert docs_resp.status_code == 200
+    assert "DAG Visualizer" in docs_resp.text
+
+
+@pytest.mark.asyncio
+async def test_concurrent_independent_tasks_spillover_when_primary_is_busy(test_env):
+    """When Primary Cloud is actively busy serving Task 1, concurrent Task 2 automatically spills over to Backup Cloud #1."""
+    import asyncio
+    from app.llm.providers import LLMRequest, LLMResponse, MockLLMProvider
+
+    client = test_env["client"]
+    admin = test_env["acme_headers"]
+    router = test_env["router"]
+
+    class SlowMockProvider(MockLLMProvider):
+        def __init__(self, name: str, delay: float) -> None:
+            self.name = name
+            self.delay = delay
+
+        async def generate(self, request: LLMRequest) -> LLMResponse:
+            await asyncio.sleep(self.delay)
+            return await super().generate(request)
+
+    router.register_provider("openai_compatible", SlowMockProvider("openai_compatible", delay=0.22))
+    router.register_provider("cloud_backup_1", SlowMockProvider("cloud_backup_1", delay=0.05))
+
+    async def run_one(title: str):
+        return await client.post(
+            "/tasks",
+            headers=admin,
+            json={
+                "title": title,
+                "goal": "Analytics report",
+                "task_type": "sales_analytics_report",
+            },
+        )
+
+    r1, r2 = await asyncio.gather(run_one("Concurrent Task 1"), run_one("Concurrent Task 2"))
+    assert r1.status_code == 201 and r2.status_code == 201
+    used_providers = {
+        r1.json()["steps"][0]["output_data"]["provider"],
+        r2.json()["steps"][0]["output_data"]["provider"],
+    }
+    assert used_providers == {"openai_compatible", "cloud_backup_1"}
+

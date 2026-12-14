@@ -1,0 +1,49 @@
+# Lightweight Home Server Control Panel: Dockge + Beszel (~60 MB RAM total!)
+#
+# Run on your home server (separate from your app stack):
+#   docker compose -f docker/home-server-ops.yml up -d
+#
+# Dashboards:
+#   Dockge (start/stop/restart projects + logs + .env editor): http://<SERVER-IP>:5001
+#   Beszel (CPU, RAM, disk, network speed, temp, Docker stats): http://<SERVER-IP>:8090
+
+services:
+  dockge:
+    image: louislam/dockge:1
+    container_name: ops_dockge
+    restart: unless-stopped
+    ports:
+      - "5001:5001"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - dockge_data:/app/data
+      # Point to the parent folder where you store your Docker Compose projects on the server:
+      - ${STACKS_DIR:-/opt/stacks}:/opt/stacks
+    environment:
+      - DOCKGE_STACKS_DIR=/opt/stacks
+
+  beszel:
+    image: henrygd/beszel:latest
+    container_name: ops_beszel
+    restart: unless-stopped
+    ports:
+      - "8090:8090"
+    volumes:
+      - beszel_data:/beszel_data
+
+  # Beszel Agent collects CPU, RAM, network speed, disk, and Docker container metrics from this server.
+  # After opening http://<SERVER-IP>:8090 -> click "Add System" -> copy the PUBLIC KEY into BESZEL_KEY below!
+  beszel-agent:
+    image: henrygd/beszel-agent:latest
+    container_name: ops_beszel_agent
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      PORT: 45876
+      KEY: ${BESZEL_KEY:-REPLACE_WITH_KEY_FROM_BESZEL_UI}
+
+volumes:
+  dockge_data:
+  beszel_data:

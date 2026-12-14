@@ -22,8 +22,8 @@ async def _check_one(label: str, provider, model: str, is_configured: bool = Tru
             {"role": "user", "content": "Բարև, պատասխանիր մեկ նախադասությամբ՝ աշխատո՞ւմ ես։"},
         ],
         model=model,
-        max_tokens=80,
-        timeout_seconds=15.0,
+        max_tokens=200,
+        timeout_seconds=18.0,
     )
     try:
         resp = await provider.generate(req)

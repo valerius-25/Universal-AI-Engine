@@ -66,8 +66,8 @@ async def test_env(tmp_path: Path):
             "mock": MockLLMProvider(),
         },
         backup_chain=[
-            ("cloud_backup_1", "llama-3.3-70b-versatile"),
-            ("cloud_backup_2", "mistralai/mistral-small:free"),
+            ("cloud_backup_1", "openai/gpt-oss-120b"),
+            ("cloud_backup_2", "nvidia/nemotron-3-ultra-550b-a55b:free"),
         ],
     )
     set_llm_router(router)

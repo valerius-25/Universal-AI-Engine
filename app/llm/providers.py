@@ -191,7 +191,10 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         choices = data.get("choices") or []
         content = ""
         if choices:
-            content = (choices[0].get("message") or {}).get("content", "") or ""
+            msg = choices[0].get("message") or {}
+            content = (msg.get("content") or "").strip()
+        if not content:
+            raise LLMProviderError(f"Cloud LLM '{self.name}' returned empty content for model '{model_to_use}'")
         usage = data.get("usage") or {}
         prompt_text = "\n".join(m.get("content", "") for m in request.messages)
         in_tokens = int(usage.get("prompt_tokens") or estimate_tokens(prompt_text))

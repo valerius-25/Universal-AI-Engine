@@ -210,7 +210,8 @@ class DAGOrchestrator:
                     "input_payload": dict(task.input_payload or {}),
                 }
 
-            # Run independent ready steps concurrently with isolated DB sessions per step
+            # Run independent ready steps concurrently with isolated DB sessions per step.
+            # Pass parallel_slot (0, 1, 2...) so LLMRouter spreads parallel steps across Primary + Backup Cloud APIs!
             await asyncio.gather(
                 *(
                     self._execute_single_step(
@@ -226,8 +227,9 @@ class DAGOrchestrator:
                         timeout_seconds=timeout_seconds,
                         requires_confirmation=requires_confirmation,
                         upstream_outputs=upstream_outputs,
+                        parallel_slot=slot_idx if len(wave_specs) > 1 else 0,
                     )
-                    for (
+                    for slot_idx, (
                         step_id,
                         step_key,
                         agent_name,
@@ -237,7 +239,7 @@ class DAGOrchestrator:
                         timeout_seconds,
                         requires_confirmation,
                         upstream_outputs,
-                    ) in wave_specs
+                    ) in enumerate(wave_specs)
                 )
             )
 
@@ -256,6 +258,7 @@ class DAGOrchestrator:
         timeout_seconds: float,
         requires_confirmation: bool,
         upstream_outputs: dict[str, dict[str, Any]],
+        parallel_slot: int = 0,
     ) -> None:
         agent = self.agents.get(agent_name)
         if agent is None:
@@ -295,6 +298,7 @@ class DAGOrchestrator:
                     llm_router=self.llm_router,
                     force_local=bool(task_meta["input_payload"].get("_force_local_model", False)),
                     local_model_override=task_meta["input_payload"].get("_local_model_override"),
+                    parallel_slot=parallel_slot,
                 )
                 try:
                     result: AgentStepResult = await asyncio.wait_for(
