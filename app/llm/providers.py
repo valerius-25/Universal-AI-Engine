@@ -75,6 +75,7 @@ class OllamaProvider(BaseLLMProvider):
             "model": request.model,
             "messages": request.messages,
             "stream": False,
+            "think": False,
             "options": {
                 "temperature": request.temperature,
                 "num_predict": request.max_tokens,
@@ -95,7 +96,7 @@ class OllamaProvider(BaseLLMProvider):
 
         elapsed_ms = int((time.perf_counter() - start) * 1000)
         msg_obj = data.get("message") or {}
-        content = msg_obj.get("content", "") or ""
+        content = (msg_obj.get("content") or "").strip()
         raw_tool_calls = msg_obj.get("tool_calls") or []
         tool_calls = [
             {
@@ -106,6 +107,8 @@ class OllamaProvider(BaseLLMProvider):
             for i, tc in enumerate(raw_tool_calls)
             if isinstance(tc, dict)
         ]
+        if not content and not tool_calls:
+            raise LLMProviderError(f"Ollama returned empty content for model '{request.model}'")
         prompt_text = "\n".join(m.get("content", "") for m in request.messages)
         in_tokens = int(data.get("prompt_eval_count") or estimate_tokens(prompt_text))
         out_tokens = int(data.get("eval_count") or estimate_tokens(content))

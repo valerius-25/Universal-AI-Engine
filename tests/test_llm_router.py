@@ -90,7 +90,7 @@ async def test_emergency_fallback_to_local_ollama_only_when_all_clouds_fail(test
     assert task["status"] == "completed"
     out = task["steps"][0]["output_data"]
     assert out["provider"] == "ollama"
-    assert out["model_name"] == "llama-3.1-8B"
+    assert out["model_name"] == test_env["settings"].ollama_default_model
 
     stats = (await client.get(f"/tasks/{task['id']}/stats", headers=headers)).json()
     # 2 primary errors + 1 backup_1 error + 1 backup_2 error + 1 ollama fallback_success = 5
@@ -183,7 +183,7 @@ async def test_admin_force_local_override_and_mode_switch_rbac(test_env):
     t_local = admin_local.json()
     assert t_local["status"] == "completed"
     assert t_local["steps"][0]["output_data"]["provider"] == "ollama"
-    assert t_local["steps"][0]["output_data"]["model_name"] == "llama-3.1-8B"
+    assert t_local["steps"][0]["output_data"]["model_name"] == test_env["settings"].ollama_default_model
 
     stats = (await client.get(f"/tasks/{t_local['id']}/stats", headers=admin)).json()
     assert stats["total_calls"] == 1

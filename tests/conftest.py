@@ -40,6 +40,7 @@ async def test_env(tmp_path: Path):
     await db_manager.init_db()
 
     settings = Settings(
+        _env_file=None,
         database_url=db_url,
         auto_create_tables=False,
         auto_seed_on_startup=False,
@@ -80,7 +81,7 @@ async def test_env(tmp_path: Path):
     set_orchestrator(orchestrator)
 
     async with db_manager.session_factory() as session:
-        seed_info = await seed_database(session)
+        seed_info = await seed_database(session, settings=settings)
 
     app = create_app()
     transport = ASGITransport(app=app)

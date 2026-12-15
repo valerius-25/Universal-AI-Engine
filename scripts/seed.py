@@ -28,7 +28,7 @@ from app.db.session import get_db_manager
 from app.rag.service import get_rag_service
 
 
-async def seed_database(session: AsyncSession) -> dict[str, dict[str, str]]:
+async def seed_database(session: AsyncSession, settings=None) -> dict[str, dict[str, str]]:
     """Seed two isolated tenants with realistic B2B data. Safe to run repeatedly."""
     existing = (
         await session.execute(select(Tenant).where(Tenant.slug == "acme-dental"))
@@ -92,7 +92,7 @@ async def seed_database(session: AsyncSession) -> dict[str, dict[str, str]]:
     await session.flush()
 
     # Default config-driven model routing rows per tenant: Cloud-First -> Backups -> Local Ollama last resort
-    settings = get_settings()
+    settings = settings or get_settings()
     for tid in (t_acme.id, t_nordic.id):
         session.add(
             ModelRoutingConfig(
