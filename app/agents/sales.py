@@ -16,6 +16,7 @@ from app.agents.base import (
     BaseAgent,
     PendingActionProposal,
 )
+from app.agents.tools import AgentTool, run_tool_calling_loop
 from app.db.models import CRMTask, Deal, Lead, Message, SalesHistory
 from app.security.audit import record_audit_log
 from app.security.rbac import assert_agent_permission
@@ -77,6 +78,10 @@ class SalesAgent(BaseAgent):
         ctx: AgentExecutionContext,
     ) -> AgentStepResult:
         assert_agent_permission(self.name, "leads:read")
+
+        # Dedicated Agentic Function Calling loop for Sales
+        if ctx.action == "tool_agent" or bool(ctx.input_data.get("use_tool_calling", False)):
+            return await self._execute_with_tool_calling(session, ctx)
 
         # Dedicated HITL callback-task discovery workflow for uncontacted new leads
         if ctx.action == "propose_callback_tasks" or bool(ctx.input_data.get("propose_callback_tasks", False)):
@@ -401,6 +406,147 @@ class SalesAgent(BaseAgent):
                 payload={"tasks": proposed_tasks},
             ),
         )
+
+    async def _execute_with_tool_calling(
+        self,
+        session: AsyncSession,
+        ctx: AgentExecutionContext,
+    ) -> AgentStepResult:
+        """Agentic Function Calling loop: LLM calls `list_uncontacted_new_leads` and `propose_callback_tasks`."""
+        as_of_default = str(ctx.input_data.get("as_of_date") or ctx.task_input.get("as_of_date") or datetime.now(timezone.utc).date().isoformat())
+        lookback_default = int(ctx.input_data.get("lookback_days", 30))
+
+        fetched_leads: dict[str, Lead] = {}
+        staged_tasks: list[dict[str, Any]] = []
+
+        async def _tool_list_leads(args: dict[str, Any]) -> dict[str, Any]:
+            as_of = _parse_as_of_date(str(args.get("as_of_date") or as_of_default))
+            days = int(args.get("lookback_days") or lookback_default)
+            cutoff = as_of - timedelta(days=days)
+            rows = (
+                await session.execute(
+                    select(Lead)
+                    .where(
+                        Lead.tenant_id == ctx.tenant_id,
+                        Lead.status == "new",
+                        Lead.last_contacted_at.is_(None),
+                    )
+                    .order_by(Lead.created_at.asc())
+                )
+            ).scalars().all()
+            items = []
+            for lead in rows:
+                created_utc = _as_utc(lead.created_at)
+                if created_utc is None or not (cutoff <= created_utc <= as_of):
+                    continue
+                ref = lead.external_id or lead.id
+                fetched_leads[ref] = lead
+                items.append(
+                    {
+                        "lead_ref": ref,
+                        "company_name": lead.company_name,
+                        "service": lead.service or lead.industry,
+                        "source": lead.source,
+                        "estimated_amount": lead.estimated_amount,
+                        "created_at": created_utc.date().isoformat(),
+                    }
+                )
+            return {"as_of_date": as_of.date().isoformat(), "lookback_days": days, "leads": items}
+
+        async def _tool_propose_callbacks(args: dict[str, Any]) -> dict[str, Any]:
+            refs = args.get("lead_refs") or list(fetched_leads.keys())
+            priority = str(args.get("priority") or "high")
+            reason = str(args.get("reason") or "Uncontacted new lead callback")
+            staged_tasks.clear()
+            for ref in refs:
+                lead = fetched_leads.get(str(ref))
+                if not lead:
+                    continue
+                staged_tasks.append(
+                    {
+                        "lead_id": lead.id,
+                        "external_lead_id": lead.external_id,
+                        "company_name": lead.company_name,
+                        "title": f"Callback: {lead.company_name} ({ref})",
+                        "description": f"{reason} | source={lead.source}, estimated={lead.estimated_amount:.0f}",
+                        "priority": priority,
+                        "idempotency_key": f"callback:{ref}",
+                    }
+                )
+            return {"queued_for_approval": len(staged_tasks), "lead_refs": [t["external_lead_id"] or t["lead_id"] for t in staged_tasks]}
+
+        tools = [
+            AgentTool(
+                name="list_uncontacted_new_leads",
+                description="Query tenant CRM for uncontacted leads with status='new' created within lookback_days of as_of_date.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "as_of_date": {"type": "string", "description": "Reference date YYYY-MM-DD"},
+                        "lookback_days": {"type": "integer", "description": "Number of days to look back"},
+                    },
+                },
+                required_permission="leads:read",
+                handler=_tool_list_leads,
+            ),
+            AgentTool(
+                name="propose_callback_tasks",
+                description="Stage idempotent callback CRM tasks for human confirmation (HITL). Does NOT create tasks until approved.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "lead_refs": {"type": "array", "items": {"type": "string"}},
+                        "priority": {"type": "string", "enum": ["low", "medium", "high"]},
+                        "reason": {"type": "string"},
+                    },
+                    "required": ["lead_refs", "priority"],
+                },
+                required_permission="crm_tasks:write",
+                handler=_tool_propose_callbacks,
+            ),
+        ]
+
+        loop_res = await run_tool_calling_loop(
+            session,
+            ctx,
+            agent_name=self.name,
+            max_rounds=3,
+            final_json_mode=True,
+            tools=tools,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a B2B Sales AI Agent fluent in Armenian (հայերեն), Russian, and English. "
+                        "FIRST call `list_uncontacted_new_leads`, THEN call `propose_callback_tasks` for the matched leads, "
+                        "and FINALLY return JSON with keys: summary, recommended_next_step in the user's language."
+                    ),
+                },
+                {"role": "user", "content": f"Goal: {ctx.goal}\nReference date: {as_of_default}, lookback_days: {lookback_default}"},
+            ],
+        )
+        analysis = _parse_json_safely(loop_res.final_response.content)
+        matched_refs = list(fetched_leads.keys())
+        output = {
+            "matched_lead_external_ids": matched_refs,
+            "proposed_callback_tasks": staged_tasks,
+            "analysis": analysis,
+            "tool_calling_enabled": True,
+            "tool_rounds": loop_res.rounds,
+            "tool_trace": loop_res.tool_trace,
+            "provider": loop_res.final_response.provider,
+            "model_name": loop_res.final_response.model_name,
+        }
+        if staged_tasks:
+            return AgentStepResult(
+                output=output,
+                pending_action=PendingActionProposal(
+                    action_type="create_callback_tasks",
+                    summary=f"Approve {len(staged_tasks)} callback task(s) proposed via Function Calling ({', '.join(matched_refs)}).",
+                    payload={"tasks": staged_tasks},
+                ),
+            )
+        return AgentStepResult(output=output)
 
     async def execute_approved_action(
         self,

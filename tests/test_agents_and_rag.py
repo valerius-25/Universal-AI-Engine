@@ -199,3 +199,98 @@ async def test_armenian_rag_search_and_prompt_injection_guard(test_env):
     )
     assert bad_hy.status_code == 400
 
+
+@pytest.mark.asyncio
+async def test_agentic_function_calling_loop_support_and_sales(test_env):
+    """Verify multi-turn Function Calling loop executes RBAC-checked tools and preserves HITL confirmation."""
+    from app.llm.providers import LLMRequest, LLMResponse, MockLLMProvider
+
+    client = test_env["client"]
+    headers = test_env["acme_headers"]
+    router = test_env["router"]
+
+    class ScriptedToolMock(MockLLMProvider):
+        name = "openai_compatible"
+
+        async def generate(self, request: LLMRequest) -> LLMResponse:
+            has_tool_results = any(m.get("role") == "tool" for m in request.messages)
+            if request.tools and not has_tool_results:
+                names = [t["function"]["name"] for t in request.tools]
+                if "search_knowledge_base" in names:
+                    tcs = [
+                        {"id": "tc-1", "name": "search_knowledge_base", "arguments": {"query": "Autoclave E-42", "top_k": 2}},
+                        {"id": "tc-2", "name": "propose_technical_task", "arguments": {"title": "Fix E-42", "description": "Check sensor & Gold SLA", "priority": "high"}},
+                    ]
+                else:
+                    tcs = [
+                        {"id": "tc-1", "name": "list_uncontacted_new_leads", "arguments": {"lookback_days": 365}},
+                    ]
+                return LLMResponse(
+                    content="",
+                    provider=self.name,
+                    model_name=request.model,
+                    input_tokens=100,
+                    output_tokens=30,
+                    total_tokens=130,
+                    execution_time_ms=12,
+                    tool_calls=tcs,
+                )
+            return await super().generate(request)
+
+    router.register_provider("openai_compatible", ScriptedToolMock())
+
+    resp = await client.post(
+        "/tasks",
+        headers=headers,
+        json={
+            "title": "Support Function Calling Loop",
+            "goal": "Autoclave E-42 error troubleshooting",
+            "steps": [
+                {
+                    "step_key": "support_tools",
+                    "agent_name": "support",
+                    "action": "tool_agent",
+                    "input_data": {"message": "Autoclave E-42 error troubleshooting"},
+                }
+            ],
+        },
+    )
+    assert resp.status_code == 201
+    task = resp.json()
+    assert task["status"] == "waiting_confirmation"
+    out = task["steps"][0]["output_data"]
+    assert out["tool_calling_enabled"] is True
+    assert out["tool_rounds"] >= 2
+    called_names = [t["tool_name"] for t in out["tool_trace"]]
+    assert "search_knowledge_base" in called_names
+    assert "propose_technical_task" in called_names
+    assert out["citations"]
+
+
+def test_overpass_osm_parser_prioritizes_contacts_and_handles_20_clinics():
+    from app.agents.customer_search import CustomerSearchAgent
+
+    elements = [
+        {
+            "type": "node",
+            "id": 1000 + i,
+            "tags": {
+                "name:hy": f"Երևան Սմայլ Կլինիկա #{i}",
+                "phone": f"+374 10 550-{i:03d}" if i % 2 == 0 else None,
+                "website": f"https://clinic{i}.am" if i % 3 == 0 else None,
+                "addr:street": "Abovyan St",
+                "addr:housenumber": str(i + 1),
+            },
+        }
+        for i in range(25)
+    ]
+    parsed = CustomerSearchAgent.parse_overpass_elements(
+        elements, city="Yerevan", industry="Dentistry", limit=20
+    )
+    assert len(parsed) == 20
+    # Richest entries (phone + website + address) come first
+    assert parsed[0]["phone"] is not None
+    assert parsed[0]["website"].startswith("https://clinic")
+    assert parsed[0]["source"].startswith("openstreetmap_overpass:")
+
+

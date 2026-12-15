@@ -15,6 +15,7 @@ from app.agents.base import (
     BaseAgent,
     PendingActionProposal,
 )
+from app.agents.tools import AgentTool, run_tool_calling_loop
 from app.db.models import CRMTask, Message
 from app.rag.service import RAGService, get_rag_service
 from app.security.audit import record_audit_log
@@ -45,6 +46,9 @@ class SupportAgent(BaseAgent):
     ) -> AgentStepResult:
         assert_agent_permission(self.name, "rag:read")
         assert_agent_permission(self.name, "memory:write")
+
+        if ctx.action == "tool_agent" or bool(ctx.input_data.get("use_tool_calling", False)):
+            return await self._execute_with_tool_calling(session, ctx)
 
         inquiry = str(
             ctx.input_data.get("message")
@@ -245,6 +249,143 @@ class SupportAgent(BaseAgent):
                 "model_name": llm_resp.model_name,
             }
         )
+
+    async def _execute_with_tool_calling(
+        self,
+        session: AsyncSession,
+        ctx: AgentExecutionContext,
+    ) -> AgentStepResult:
+        """Agentic Function Calling loop: LLM dynamically invokes `search_knowledge_base` and `propose_technical_task`."""
+        inquiry = str(ctx.input_data.get("message") or ctx.task_input.get("message") or ctx.goal)
+        session_id = str(ctx.input_data.get("session_id") or ctx.task_input.get("session_id") or f"support-{ctx.task_id}")
+        customer_id = ctx.input_data.get("customer_id") or ctx.task_input.get("customer_id")
+        idem_key = str(ctx.input_data.get("task_idempotency_key") or f"support-tool:{ctx.task_id}:{ctx.step_key}")
+
+        collected_citations: list[dict[str, Any]] = []
+        proposed_task_holder: dict[str, Any] = {}
+
+        async def _tool_search_kb(args: dict[str, Any]) -> dict[str, Any]:
+            q = str(args.get("query") or inquiry)
+            k = max(1, min(int(args.get("top_k", 3)), 6))
+            chunks = await self.rag.search_chunks(session, tenant_id=ctx.tenant_id, query=q, top_k=k)
+            cites = [c.to_citation() for c in chunks]
+            collected_citations.clear()
+            collected_citations.extend(cites)
+            return {
+                "matches": [
+                    {"title": c.title, "source": c.source, "score": round(c.score, 4), "content": c.content}
+                    for c in chunks
+                ]
+            }
+
+        async def _tool_propose_task(args: dict[str, Any]) -> dict[str, Any]:
+            proposed_task_holder["task"] = {
+                "customer_id": customer_id,
+                "title": str(args.get("title") or f"Support task: {inquiry[:60]}"),
+                "description": str(args.get("description") or inquiry),
+                "priority": str(args.get("priority") or "high"),
+                "idempotency_key": idem_key,
+            }
+            return {"status": "queued_for_human_approval", "message": "Technical task staged for HITL confirmation."}
+
+        tools = [
+            AgentTool(
+                name="search_knowledge_base",
+                description="Search the tenant-isolated RAG knowledge base for troubleshooting articles and policies.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "query": {"type": "string", "description": "Search query with key technical terms"},
+                        "top_k": {"type": "integer", "description": "Number of top documents to retrieve (1-5)"},
+                    },
+                    "required": ["query"],
+                },
+                required_permission="rag:read",
+                handler=_tool_search_kb,
+            ),
+            AgentTool(
+                name="propose_technical_task",
+                description="Propose a technical CRM task for human approval (HITL) without modifying production yet.",
+                parameters={
+                    "type": "object",
+                    "properties": {
+                        "title": {"type": "string"},
+                        "description": {"type": "string"},
+                        "priority": {"type": "string", "enum": ["low", "medium", "high", "urgent"]},
+                    },
+                    "required": ["title", "description", "priority"],
+                },
+                required_permission="crm_tasks:write",
+                handler=_tool_propose_task,
+            ),
+        ]
+
+        loop_res = await run_tool_calling_loop(
+            session,
+            ctx,
+            agent_name=self.name,
+            max_rounds=3,
+            final_json_mode=True,
+            tools=tools,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a Technical Support AI Agent fluent in Armenian (հայերեն), Russian, and English. "
+                        "FIRST call `search_knowledge_base` to find the exact KB article, THEN call `propose_technical_task` "
+                        "if engineering follow-up is needed, and FINALLY return JSON with keys: answer, urgency, technical_spec "
+                        "in the same language as the customer's inquiry, citing the exact KB source."
+                    ),
+                },
+                {"role": "user", "content": inquiry},
+            ],
+        )
+        parsed = _parse_json_safely(loop_res.final_response.content)
+        answer_text = str(parsed.get("answer") or loop_res.final_response.content)
+        tech_spec = str(parsed.get("technical_spec") or (proposed_task_holder.get("task") or {}).get("description") or "")
+
+        await self.rag.save_message(session, tenant_id=ctx.tenant_id, session_id=session_id, role="user", content=inquiry, task_id=ctx.task_id)
+        await self.rag.save_message(
+            session,
+            tenant_id=ctx.tenant_id,
+            session_id=session_id,
+            role="assistant",
+            content=answer_text,
+            task_id=ctx.task_id,
+            metadata={"citations": collected_citations, "tool_trace": loop_res.tool_trace},
+        )
+
+        output = {
+            "session_id": session_id,
+            "answer": answer_text,
+            "citations": collected_citations,
+            "technical_spec": tech_spec,
+            "tool_calling_enabled": True,
+            "tool_rounds": loop_res.rounds,
+            "tool_trace": loop_res.tool_trace,
+            "provider": loop_res.final_response.provider,
+            "model_name": loop_res.final_response.model_name,
+        }
+
+        staged = proposed_task_holder.get("task")
+        if staged or bool(ctx.input_data.get("require_task_confirmation", True)):
+            payload = staged or {
+                "customer_id": customer_id,
+                "title": f"Support technical task: {inquiry[:65]}",
+                "description": tech_spec or answer_text,
+                "priority": str(parsed.get("urgency") or "high"),
+                "idempotency_key": idem_key,
+            }
+            output["proposed_crm_task"] = payload
+            return AgentStepResult(
+                output=output,
+                pending_action=PendingActionProposal(
+                    action_type="create_support_task",
+                    summary=f"Approve technical support task '{payload['title']}' proposed via Function Calling.",
+                    payload=payload,
+                ),
+            )
+        return AgentStepResult(output=output)
 
     async def execute_approved_action(
         self,

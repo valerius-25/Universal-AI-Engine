@@ -314,7 +314,7 @@ class LLMRouter:
         parallel_slot: int = 0,
     ) -> LLMResponse:
         route = await self.resolve_route(session, tenant_id, agent_name, task_type=task_type)
-        prompt_text = "\n".join(m.get("content", "") for m in messages)
+        prompt_text = "\n".join((m.get("content") or "") for m in messages)
         est_in_tokens = estimate_tokens(prompt_text)
 
         candidates, dispatch_reason = self._build_candidate_chain(

@@ -30,6 +30,36 @@ logger = logging.getLogger(__name__)
 EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
 PHONE_RE = re.compile(r"(?:\+?\d[\d\s\-()]{7,18}\d)")
 
+# OpenStreetMap Overpass mirrors (100% free, no API key, real businesses in Armenia & worldwide)
+OVERPASS_ENDPOINTS = [
+    "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+    "https://overpass-api.de/api/interpreter",
+    "https://overpass.kumi.systems/api/interpreter",
+]
+
+CITY_BBOXES: dict[str, tuple[str, tuple[float, float, float, float]]] = {
+    "yerevan": ("Yerevan", (40.10, 44.40, 40.25, 44.60)),
+    "ереван": ("Yerevan", (40.10, 44.40, 40.25, 44.60)),
+    "երևան": ("Yerevan", (40.10, 44.40, 40.25, 44.60)),
+    "gyumri": ("Gyumri", (40.74, 43.80, 40.84, 43.89)),
+    "гюмри": ("Gyumri", (40.74, 43.80, 40.84, 43.89)),
+    "գյումրի": ("Gyumri", (40.74, 43.80, 40.84, 43.89)),
+    "vanadzor": ("Vanadzor", (40.78, 44.44, 40.85, 44.54)),
+    "վանաձոր": ("Vanadzor", (40.78, 44.44, 40.85, 44.54)),
+    "dilijan": ("Dilijan", (40.72, 44.82, 40.77, 44.90)),
+}
+
+OSM_CATEGORY_RULES: list[tuple[list[str], str, str, str]] = [
+    (["ատամնաբուժ", "ստոմատոլոգ", "стоматолог", "dental", "dentist"], "amenity", "dentist", "Dentistry"),
+    (["դեղատուն", "аптек", "pharmacy"], "amenity", "pharmacy", "Pharmacy"),
+    (["կլինիկ", "բժշկ", "клиник", "clinic", "hospital"], "amenity", "clinic", "Medical Clinic"),
+    (["ռեստորան", "ресторан", "restaurant"], "amenity", "restaurant", "Restaurant"),
+    (["սրճարան", "кафе", "cafe", "coffee"], "amenity", "cafe", "Cafe"),
+    (["հյուրանոց", "отел", "гостиниц", "hotel"], "tourism", "hotel", "Hospitality"),
+    (["գեղեցկ", "салон", "beauty", "hairdresser"], "shop", "beauty", "Beauty Salon"),
+    (["բանկ", "банк", "bank"], "amenity", "bank", "Banking"),
+]
+
 # Curated fallback discovery catalog for offline/CI environments & rapid MVP demos
 FALLBACK_DIRECTORY: list[dict[str, Any]] = [
     {
@@ -120,24 +150,56 @@ class CustomerSearchAgent(BaseAgent):
         query = str(ctx.input_data.get("query") or ctx.task_input.get("query") or ctx.goal)
         city = ctx.input_data.get("city") or ctx.task_input.get("city")
         industry = ctx.input_data.get("industry") or ctx.task_input.get("industry")
-        limit = max(1, min(int(ctx.input_data.get("limit", 5)), 15))
+        limit = max(1, min(int(ctx.input_data.get("limit", 5)), 30))
         save_to_crm = bool(ctx.input_data.get("save_to_crm", False))
         offline_only = bool(ctx.input_data.get("offline_only", False))
 
         discovered: list[dict[str, Any]] = []
         sources_used: list[str] = []
 
+        # Source 1: Real OpenStreetMap Overpass API + Nominatim fallback (ideal for "20 dental clinics in Yerevan")
         if settings.enable_live_web_search and not offline_only:
-            web_leads = await self._search_duckduckgo(
+            osm_leads = await self._search_overpass_osm(
                 query=query,
                 city=city,
                 industry=industry,
                 limit=limit,
+                timeout=max(10.0, float(settings.web_search_timeout_seconds)),
+            )
+            if osm_leads:
+                discovered.extend(osm_leads)
+                sources_used.append("openstreetmap_overpass")
+            elif len(discovered) < limit:
+                nom_leads = await self._search_nominatim_osm(
+                    query=query,
+                    city=city,
+                    industry=industry,
+                    limit=limit,
+                    timeout=float(settings.web_search_timeout_seconds),
+                )
+                if nom_leads:
+                    discovered.extend(nom_leads)
+                    sources_used.append("openstreetmap_nominatim")
+
+        # Source 2: Live DuckDuckGo HTML search + landing-page contact parser if we still need more leads
+        if settings.enable_live_web_search and not offline_only and len(discovered) < limit:
+            web_leads = await self._search_duckduckgo(
+                query=query,
+                city=city,
+                industry=industry,
+                limit=limit - len(discovered),
                 timeout=settings.web_search_timeout_seconds,
             )
             if web_leads:
-                discovered.extend(web_leads)
-                sources_used.append("duckduckgo_live_and_site_parser")
+                seen_names = {item["company_name"].lower() for item in discovered}
+                added_web = False
+                for wl in web_leads:
+                    if wl["company_name"].lower() not in seen_names:
+                        discovered.append(wl)
+                        seen_names.add(wl["company_name"].lower())
+                        added_web = True
+                if added_web:
+                    sources_used.append("duckduckgo_live_and_site_parser")
 
         # Fill remaining slots with curated fallback directory
         if len(discovered) < limit:
@@ -293,6 +355,180 @@ class CustomerSearchAgent(BaseAgent):
             details={"agent": self.name, "created_count": len(created_ids), "lead_ids": created_ids},
         )
         return created_ids
+
+    async def _search_overpass_osm(
+        self,
+        *,
+        query: str,
+        city: str | None,
+        industry: str | None,
+        limit: int,
+        timeout: float,
+    ) -> list[dict[str, Any]]:
+        """Query OpenStreetMap Overpass API for real local businesses (e.g. 20 dental clinics in Yerevan)."""
+        combined_q = f"{query} {city or ''} {industry or ''}".lower()
+
+        resolved_city = city
+        bbox: tuple[float, float, float, float] | None = None
+        for key, (cname, coords) in CITY_BBOXES.items():
+            if key in combined_q:
+                resolved_city = resolved_city or cname
+                bbox = coords
+                break
+        if bbox is None:
+            return []
+
+        osm_tag_key, osm_tag_val, resolved_industry = None, None, industry
+        for keywords, t_key, t_val, label in OSM_CATEGORY_RULES:
+            if any(kw in combined_q for kw in keywords):
+                osm_tag_key, osm_tag_val = t_key, t_val
+                resolved_industry = resolved_industry or label
+                break
+        if not osm_tag_key or not osm_tag_val:
+            return []
+
+        s, w, n, e = bbox
+        # Query `node[...]` directly for fast sub-second responses on public Overpass mirrors
+        overpass_ql = (
+            f"[out:json][timeout:10];"
+            f"node[{osm_tag_key}={osm_tag_val}]({s},{w},{n},{e});"
+            f"out {limit * 3};"
+        )
+
+        data: dict[str, Any] | None = None
+        headers = {"User-Agent": "UniversalAIAgentEngineMVP/0.1"}
+        for endpoint in OVERPASS_ENDPOINTS:
+            try:
+                async with httpx.AsyncClient(timeout=timeout) as client:
+                    resp = await client.post(endpoint, data={"data": overpass_ql}, headers=headers)
+                    if resp.status_code == 200:
+                        data = resp.json()
+                        break
+            except Exception as exc:
+                logger.info("Overpass endpoint %s unavailable: %s", endpoint, exc)
+                continue
+
+        if not data:
+            return []
+
+        return self.parse_overpass_elements(
+            data.get("elements") or [],
+            city=resolved_city,
+            industry=resolved_industry or osm_tag_val.title(),
+            limit=limit,
+        )
+
+    @staticmethod
+    def parse_overpass_elements(
+        elements: list[dict[str, Any]],
+        *,
+        city: str | None,
+        industry: str,
+        limit: int,
+    ) -> list[dict[str, Any]]:
+        """Parse Overpass JSON elements, prioritizing entries with real contacts/websites."""
+        parsed: list[tuple[int, dict[str, Any]]] = []
+        seen: set[str] = set()
+        for el in elements:
+            tags = el.get("tags") or {}
+            name = (
+                tags.get("name:hy")
+                or tags.get("name")
+                or tags.get("name:en")
+                or tags.get("name:ru")
+                or ""
+            ).strip()
+            if not name or name.lower() in seen:
+                continue
+            seen.add(name.lower())
+
+            phone = tags.get("phone") or tags.get("contact:phone") or tags.get("mobile")
+            email = tags.get("email") or tags.get("contact:email")
+            website = (
+                tags.get("website")
+                or tags.get("contact:website")
+                or tags.get("contact:facebook")
+                or tags.get("contact:instagram")
+            )
+            street = tags.get("addr:street") or tags.get("addr:street:hy") or ""
+            housenumber = tags.get("addr:housenumber") or ""
+            address = f"{street} {housenumber}".strip() or None
+            el_type = el.get("type", "node")
+            el_id = el.get("id")
+            osm_url = f"https://www.openstreetmap.org/{el_type}/{el_id}" if el_id else "openstreetmap_overpass"
+
+            richness = (3 if phone else 0) + (3 if website else 0) + (2 if email else 0) + (1 if address else 0)
+            parsed.append(
+                (
+                    richness,
+                    {
+                        "company_name": sanitize_untrusted_text(name, max_len=140),
+                        "industry": industry,
+                        "city": city,
+                        "address": sanitize_untrusted_text(address, max_len=160) if address else None,
+                        "email": email,
+                        "phone": phone,
+                        "website": website or osm_url,
+                        "source": f"openstreetmap_overpass:{osm_url}",
+                    },
+                )
+            )
+
+        parsed.sort(key=lambda pair: pair[0], reverse=True)
+        return [item for _, item in parsed[:limit]]
+
+    async def _search_nominatim_osm(
+        self,
+        *,
+        query: str,
+        city: str | None,
+        industry: str | None,
+        limit: int,
+        timeout: float,
+    ) -> list[dict[str, Any]]:
+        """Fast OpenStreetMap Nominatim search fallback when Overpass mirrors are congested."""
+        combined_q = f"{query} {city or ''} {industry or ''}".lower()
+        resolved_city = city or next((cname for k, (cname, _) in CITY_BBOXES.items() if k in combined_q), "")
+        search_term = industry or next((t_val for kws, _, t_val, _ in OSM_CATEGORY_RULES if any(kw in combined_q for kw in kws)), query)
+        q_str = f"{search_term} {resolved_city}".strip()
+        try:
+            async with httpx.AsyncClient(timeout=timeout) as client:
+                resp = await client.get(
+                    "https://nominatim.openstreetmap.org/search",
+                    params={"q": q_str, "format": "jsonv2", "addressdetails": 1, "extratags": 1, "limit": min(limit, 30)},
+                    headers={"User-Agent": "UniversalAIAgentEngineMVP/0.1 (demo@local.dev)"},
+                )
+                if resp.status_code != 200:
+                    return []
+                items = resp.json()
+        except Exception as exc:
+            logger.info("Nominatim search unavailable: %s", exc)
+            return []
+
+        results: list[dict[str, Any]] = []
+        seen: set[str] = set()
+        for item in items:
+            name = (item.get("name") or "").strip()
+            if not name or name.lower() in seen:
+                continue
+            seen.add(name.lower())
+            et = item.get("extratags") or {}
+            osm_url = f"https://www.openstreetmap.org/{item.get('osm_type', 'node')}/{item.get('osm_id', '')}"
+            results.append(
+                {
+                    "company_name": sanitize_untrusted_text(name, max_len=140),
+                    "industry": industry or search_term.title(),
+                    "city": resolved_city or None,
+                    "address": sanitize_untrusted_text(item.get("display_name") or "", max_len=160) or None,
+                    "email": et.get("email") or et.get("contact:email"),
+                    "phone": et.get("phone") or et.get("contact:phone"),
+                    "website": et.get("website") or et.get("contact:website") or et.get("contact:facebook") or osm_url,
+                    "source": f"openstreetmap_nominatim:{osm_url}",
+                }
+            )
+            if len(results) >= limit:
+                break
+        return results
 
     async def _search_duckduckgo(
         self,

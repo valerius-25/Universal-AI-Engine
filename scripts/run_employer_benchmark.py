@@ -1,6 +1,6 @@
-"""Live End-to-End Acceptance Runner & Multi-Model Benchmark on Employer Test Data.
+"""Live End-to-End Acceptance Runner & Multi-Model Benchmark on Synthetic Test Data.
 
-Reads CSV & Markdown files from `employer_test_data/MACH_AI_Valer_Test_Data/`,
+Reads CSV & Markdown files from `BENCHMARK_DATA_DIR` (default: `employer_test_data/`),
 loads them into a clean isolated DB, executes all 5 acceptance scenarios with REAL
 cloud APIs from `.env`, and benchmarks:
   - Gemini 3.5 Flash Lite (Google AI Studio)
@@ -17,6 +17,7 @@ from __future__ import annotations
 import asyncio
 import csv
 import json
+import os
 import re
 import tempfile
 import time
@@ -37,7 +38,16 @@ from app.main import create_app
 from app.orchestrator.engine import DAGOrchestrator
 from app.rag.service import get_rag_service
 
-DATA_DIR = Path("employer_test_data/MACH_AI_Valer_Test_Data")
+def _resolve_data_dir() -> Path:
+    root = Path(os.getenv("BENCHMARK_DATA_DIR", "employer_test_data"))
+    if (root / "leads.csv").exists():
+        return root
+    for candidate in sorted(root.glob("**/leads.csv")):
+        return candidate.parent
+    return root
+
+
+DATA_DIR = _resolve_data_dir()
 
 
 class FailingProvider(BaseLLMProvider):

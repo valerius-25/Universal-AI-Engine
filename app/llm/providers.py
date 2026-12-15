@@ -71,9 +71,27 @@ class OllamaProvider(BaseLLMProvider):
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
         start = time.perf_counter()
+        # Normalize assistant tool_calls arguments from JSON string -> dict for Ollama native format
+        ollama_messages: list[dict[str, Any]] = []
+        for m in request.messages:
+            if m.get("role") == "assistant" and m.get("tool_calls"):
+                norm_tcs = []
+                for tc in m["tool_calls"]:
+                    fn = dict(tc.get("function") or {})
+                    raw_args = fn.get("arguments")
+                    if isinstance(raw_args, str):
+                        try:
+                            fn["arguments"] = json.loads(raw_args)
+                        except Exception:
+                            fn["arguments"] = {}
+                    norm_tcs.append({"function": fn})
+                ollama_messages.append({"role": "assistant", "content": m.get("content") or "", "tool_calls": norm_tcs})
+            else:
+                ollama_messages.append(m)
+
         payload: dict[str, Any] = {
             "model": request.model,
-            "messages": request.messages,
+            "messages": ollama_messages,
             "stream": False,
             "think": False,
             "options": {
@@ -109,7 +127,7 @@ class OllamaProvider(BaseLLMProvider):
         ]
         if not content and not tool_calls:
             raise LLMProviderError(f"Ollama returned empty content for model '{request.model}'")
-        prompt_text = "\n".join(m.get("content", "") for m in request.messages)
+        prompt_text = "\n".join((m.get("content") or "") for m in request.messages)
         in_tokens = int(data.get("prompt_eval_count") or estimate_tokens(prompt_text))
         out_tokens = int(data.get("eval_count") or estimate_tokens(content))
 
@@ -228,17 +246,18 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                         parsed_args = {"raw": raw_args}
                 else:
                     parsed_args = raw_args
-                tool_calls.append(
-                    {
-                        "id": tc.get("id") or f"tc-{idx}",
-                        "name": fn.get("name"),
-                        "arguments": parsed_args,
-                    }
-                )
+                tc_entry: dict[str, Any] = {
+                    "id": tc.get("id") or f"tc-{idx}",
+                    "name": fn.get("name"),
+                    "arguments": parsed_args,
+                }
+                if "extra_content" in tc:
+                    tc_entry["extra_content"] = tc["extra_content"]
+                tool_calls.append(tc_entry)
         if not content and not tool_calls:
             raise LLMProviderError(f"Cloud LLM '{self.name}' returned empty content for model '{model_to_use}'")
         usage = data.get("usage") or {}
-        prompt_text = "\n".join(m.get("content", "") for m in request.messages)
+        prompt_text = "\n".join((m.get("content") or "") for m in request.messages)
         in_tokens = int(usage.get("prompt_tokens") or estimate_tokens(prompt_text))
         out_tokens = int(usage.get("completion_tokens") or estimate_tokens(content))
         total_tokens = int(usage.get("total_tokens") or (in_tokens + out_tokens))
@@ -263,7 +282,7 @@ class MockLLMProvider(BaseLLMProvider):
 
     async def generate(self, request: LLMRequest) -> LLMResponse:
         start = time.perf_counter()
-        prompt_text = "\n".join(m.get("content", "") for m in request.messages)
+        prompt_text = "\n".join((m.get("content") or "") for m in request.messages)
         agent_name = str(request.metadata.get("agent_name", "general"))
 
         tool_calls: list[dict[str, Any]] = []

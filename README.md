@@ -111,10 +111,11 @@ app/
 │   └── engine.py            # Parallel wave execution (asyncio.gather), retry/timeout, resume, HITL
 ├── agents/
 │   ├── base.py              # BaseAgent contract & AgentExecutionContext
-│   ├── customer_search.py   # DuckDuckGo HTML search + fallback directory + bulk HITL
-│   ├── sales.py             # Lead scoring + follow-up CRM task + HITL Deal creation
-│   ├── support.py           # Tenant RAG + citations + conversation memory + CRM task / ТЗ
-│   └── analytics.py         # SQL KPI aggregation over CRM & sales_history + LLM insights
+│   ├── tools.py             # Bounded Function Calling ToolLoopRunner (RBAC + multi-turn tools)
+│   ├── customer_search.py   # OpenStreetMap Overpass API + DuckDuckGo + site parser + CRM cross-check + bulk HITL
+│   ├── sales.py             # Lead scoring + callback discovery + Function Calling + HITL Deal/Task creation
+│   ├── support.py           # Hybrid RAG (pgvector + IDF) + Function Calling + citations + memory + HITL task
+│   └── analytics.py         # Deterministic won-only SQL KPI aggregation + partial month + LLM insights
 ├── rag/
 │   ├── embeddings.py        # Local hash n-gram embeddings (RU/EN) + Ollama/OpenAI adapters
 │   └── service.py           # Chunking, pgvector cosine distance / SQLite fallback, memory
@@ -233,5 +234,5 @@ curl -X POST http://localhost:8000/tasks/<TASK_ID>/resume \
 2. **Автосоздание таблиц вместо Alembic**: для скорости старта схемы поднимаются через `Base.metadata.create_all` (+ `CREATE EXTENSION IF NOT EXISTS vector`). При переходе к production нужно добавить Alembic-миграции и HNSW/IVFFlat-индексы на `document_chunks.embedding`.
 3. **Лёгкие локальные эмбеддинги по умолчанию**: `local_hash` (384-dim n-gram/token hashing) позволяет мгновенно запускать RU/EN RAG без скачивания гигабайтных моделей. Для семантического поиска высокого качества достаточно переключить `EMBEDDING_PROVIDER=ollama` (`OLLAMA_EMBEDDING_MODEL=nomic-embed-text`) или `openai_compatible` в `.env`.
 4. **Аутентификация по API-ключу**: вместо полного OAuth2/JWT + bcrypt реализованы tenant-scoped API-ключи (`X-API-Key`) и RBAC-роли. Это даёт мгновенную проверяемость мультитенантности и прав без boilerplate-кода авторизации.
-5. **Web-поиск `customer_search`**: используется лёгкий DuckDuckGo HTML-парсер без headless-браузера с автоматическим fallback на встроенный справочник при недоступности сети или антибот-ограничениях. В production стоит подключить официальный Search/Places API (Google Places, 2GIS, SerpAPI).
+5. **Web-поиск `customer_search`**: использует реальный бесплатный **OpenStreetMap Overpass API** (до 20–30 реальных компаний в Ереване/Армении с телефонами, адресами и сайтами) + DuckDuckGo HTML-парсер + сверку с CRM тенанта + fallback-каталог при недоступности сети. В production легко подключаются Google Places / 2GIS / Spyur.am.
 6. **Базовая защита от prompt injection**: реализована regex-эвристиками (EN/RU) + санитизацией HTML. В production её следует дополнить классификатором на лёгкой модели и строгим разделением data/instruction каналов.
