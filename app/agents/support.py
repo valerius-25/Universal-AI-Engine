@@ -9,7 +9,12 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.agents.base import AgentExecutionContext, AgentStepResult, BaseAgent
+from app.agents.base import (
+    AgentExecutionContext,
+    AgentStepResult,
+    BaseAgent,
+    PendingActionProposal,
+)
 from app.db.models import CRMTask, Message
 from app.rag.service import RAGService, get_rag_service
 from app.security.audit import record_audit_log
@@ -92,9 +97,10 @@ class SupportAgent(BaseAgent):
                 "content": (
                     "You are a Technical Support Agent fluent in Armenian (հայերեն), Russian, and English. "
                     "Always write answer, task_title, and technical_spec in the same language as the customer inquiry "
-                    "(use accurate, polite business Armenian when the inquiry is in Armenian), keeping JSON keys in English. "
-                    "Use ONLY the tenant Knowledge Base below to answer the inquiry and prepare a structured technical spec "
-                    "if follow-up engineering work is needed. "
+                    "(use accurate, polite business Armenian when asked in Armenian, or Russian when asked in Russian), keeping JSON keys in English. "
+                    "Use ONLY the tenant Knowledge Base below to answer the inquiry. Explicitly reference the KB code/title "
+                    "(e.g. KB-01, KB-02, KB-03) and key technical steps/constraints from the retrieved documents "
+                    "(such as mapping, webhook logs, sandbox testing, and never making unapproved production changes). "
                     "Return JSON with keys: category, urgency (low|medium|high|urgent), answer, "
                     "needs_engineering_task (bool), task_title, technical_spec.\n\n"
                     f"TENANT KNOWLEDGE BASE:\n{kb_context}"
@@ -146,33 +152,85 @@ class SupportAgent(BaseAgent):
             metadata={"citations": citations, "urgency": urgency},
         )
 
-        # Create CRM task / technical spec (ТЗ) when requested or escalated
+        # Propose or create CRM technical task (idempotent + optional HITL confirmation)
         created_crm_task_id: str | None = None
-        if bool(ctx.input_data.get("create_crm_task", True)) and needs_task:
+        require_confirmation = (
+            ctx.action == "propose_support_task"
+            or bool(ctx.input_data.get("require_task_confirmation", False))
+        )
+        task_title = str(parsed.get("task_title") or f"Support escalation: {inquiry[:70]}")
+        task_desc = technical_spec or f"Customer inquiry: {inquiry}\n\nProposed response: {answer_text}"
+        task_priority = urgency if urgency in ("low", "medium", "high", "urgent") else "medium"
+        idem_key = str(
+            ctx.input_data.get("task_idempotency_key")
+            or f"support-task:{ctx.task_id}:{ctx.step_key}"
+        )
+
+        if bool(ctx.input_data.get("create_crm_task", True)) and (needs_task or require_confirmation):
             assert_agent_permission(self.name, "crm_tasks:write")
-            task_title = str(parsed.get("task_title") or f"Support escalation: {inquiry[:70]}")
-            crm_task = CRMTask(
-                tenant_id=ctx.tenant_id,
-                customer_id=customer_id,
-                title=task_title,
-                description=technical_spec or f"Customer inquiry: {inquiry}\n\nProposed response: {answer_text}",
-                priority=urgency if urgency in ("low", "medium", "high", "urgent") else "medium",
-                status="open",
-                created_by_agent=self.name,
-            )
-            session.add(crm_task)
-            await session.flush()
-            created_crm_task_id = crm_task.id
-            await record_audit_log(
-                session,
-                tenant_id=ctx.tenant_id,
-                user_id=ctx.user_id,
-                actor_type="agent",
-                action="crm.support_task_created",
-                resource_type="crm_task",
-                resource_id=crm_task.id,
-                details={"urgency": urgency, "category": category, "citations_count": len(citations)},
-            )
+            if require_confirmation:
+                proposed_payload = {
+                    "customer_id": customer_id,
+                    "title": task_title,
+                    "description": task_desc,
+                    "priority": task_priority,
+                    "idempotency_key": idem_key,
+                    "citations": [c.get("title") for c in citations],
+                }
+                return AgentStepResult(
+                    output={
+                        "session_id": session_id,
+                        "category": category,
+                        "urgency": urgency,
+                        "answer": answer_text,
+                        "citations": citations,
+                        "technical_spec": technical_spec,
+                        "proposed_crm_task": proposed_payload,
+                        "created_crm_task_id": None,
+                        "provider": llm_resp.provider,
+                        "model_name": llm_resp.model_name,
+                    },
+                    pending_action=PendingActionProposal(
+                        action_type="create_support_task",
+                        summary=f"Approve creating technical support task: '{task_title}' (no production changes applied yet).",
+                        payload=proposed_payload,
+                    ),
+                )
+
+            existing_task = (
+                await session.execute(
+                    select(CRMTask).where(
+                        CRMTask.tenant_id == ctx.tenant_id,
+                        CRMTask.idempotency_key == idem_key,
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing_task is not None:
+                created_crm_task_id = existing_task.id
+            else:
+                crm_task = CRMTask(
+                    tenant_id=ctx.tenant_id,
+                    customer_id=customer_id,
+                    title=task_title,
+                    description=task_desc,
+                    priority=task_priority,
+                    status="open",
+                    created_by_agent=self.name,
+                    idempotency_key=idem_key,
+                )
+                session.add(crm_task)
+                await session.flush()
+                created_crm_task_id = crm_task.id
+                await record_audit_log(
+                    session,
+                    tenant_id=ctx.tenant_id,
+                    user_id=ctx.user_id,
+                    actor_type="agent",
+                    action="crm.support_task_created",
+                    resource_type="crm_task",
+                    resource_id=crm_task.id,
+                    details={"urgency": urgency, "category": category, "citations_count": len(citations)},
+                )
 
         return AgentStepResult(
             output={
@@ -186,4 +244,59 @@ class SupportAgent(BaseAgent):
                 "provider": llm_resp.provider,
                 "model_name": llm_resp.model_name,
             }
+        )
+
+    async def execute_approved_action(
+        self,
+        session: AsyncSession,
+        *,
+        tenant_id: str,
+        user_id: str | None,
+        action_type: str,
+        payload: dict[str, Any],
+    ) -> dict[str, Any]:
+        assert_agent_permission(self.name, "crm_tasks:write")
+        if action_type == "create_support_task":
+            idem_key = payload.get("idempotency_key")
+            if idem_key:
+                existing = (
+                    await session.execute(
+                        select(CRMTask).where(
+                            CRMTask.tenant_id == tenant_id,
+                            CRMTask.idempotency_key == idem_key,
+                        )
+                    )
+                ).scalar_one_or_none()
+                if existing is not None:
+                    return {
+                        "crm_task_id": existing.id,
+                        "title": existing.title,
+                        "deduplicated": True,
+                    }
+            row = CRMTask(
+                tenant_id=tenant_id,
+                customer_id=payload.get("customer_id"),
+                title=str(payload.get("title") or "Technical Support Task"),
+                description=payload.get("description"),
+                priority=str(payload.get("priority") or "medium"),
+                status="open",
+                created_by_agent=self.name,
+                idempotency_key=idem_key,
+            )
+            session.add(row)
+            await session.flush()
+            await record_audit_log(
+                session,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                actor_type="agent",
+                action="crm.support_task_created_via_hitl",
+                resource_type="crm_task",
+                resource_id=row.id,
+                details={"title": row.title, "priority": row.priority},
+            )
+            return {"crm_task_id": row.id, "title": row.title, "deduplicated": False}
+
+        return await super().execute_approved_action(
+            session, tenant_id=tenant_id, user_id=user_id, action_type=action_type, payload=payload
         )

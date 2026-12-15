@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings, get_settings
 from app.db.models import ConversationMessage, Document, DocumentChunk
 from app.llm.router import LLMRouter
-from app.rag.embeddings import EmbeddingService, cosine_similarity
+from app.rag.embeddings import EmbeddingService, TOKEN_RE, cosine_similarity
 
 
 @dataclass
@@ -64,6 +64,54 @@ def chunk_text(text: str, chunk_size: int = 600, overlap: int = 100) -> list[str
             break
         start = max(start + 1, end - step_back)
     return chunks
+
+
+def _hybrid_rerank(query: str, candidates: list[RetrievedChunk], top_k: int) -> list[RetrievedChunk]:
+    """Hybrid reranking: combines vector cosine similarity with IDF-weighted rare-term overlap.
+
+    Crucial for cross-language queries (e.g. Russian inquiry -> Armenian KB sharing technical terms
+    like 'Google Sheets', 'WhatsApp', 'SIP', 'mapping', 'webhook', 'sandbox').
+    """
+    if not candidates:
+        return []
+    q_tokens = {t.lower() for t in TOKEN_RE.findall(query or "") if len(t) >= 2}
+    if not q_tokens:
+        candidates.sort(key=lambda r: r.score, reverse=True)
+        return candidates[:top_k]
+
+    doc_token_sets = [
+        {t.lower() for t in TOKEN_RE.findall(f"{c.title} {c.content}") if len(t) >= 2}
+        for c in candidates
+    ]
+    n_docs = len(candidates)
+
+    # Inverse Document Frequency (rare specific terms like 'google', 'sheets' outweigh generic 'crm')
+    idf: dict[str, float] = {}
+    for tok in q_tokens:
+        df = sum(1 for dset in doc_token_sets if tok in dset)
+        if df > 0:
+            idf[tok] = 1.0 + (n_docs / df)
+
+    total_idf = sum(idf.values()) or 1.0
+    reranked: list[RetrievedChunk] = []
+    for chunk, dset in zip(candidates, doc_token_sets):
+        matched_idf = sum(weight for tok, weight in idf.items() if tok in dset)
+        lexical_score = matched_idf / total_idf
+        # Combine semantic/vector similarity with rare-term lexical precision
+        combined = round(0.55 * max(0.0, chunk.score) + 0.45 * lexical_score, 4)
+        reranked.append(
+            RetrievedChunk(
+                chunk_id=chunk.chunk_id,
+                document_id=chunk.document_id,
+                title=chunk.title,
+                source=chunk.source,
+                chunk_index=chunk.chunk_index,
+                content=chunk.content,
+                score=combined,
+            )
+        )
+    reranked.sort(key=lambda r: r.score, reverse=True)
+    return reranked[:top_k]
 
 
 class RAGService:
@@ -141,10 +189,10 @@ class RAGService:
                     Document.tenant_id == tenant_id,
                 )
                 .order_by(distance_expr.asc())
-                .limit(limit)
+                .limit(max(limit * 3, 12))
             )
             rows = (await session.execute(stmt)).all()
-            return [
+            candidates = [
                 RetrievedChunk(
                     chunk_id=chunk.id,
                     document_id=chunk.document_id,
@@ -156,8 +204,9 @@ class RAGService:
                 )
                 for chunk, title, source, distance in rows
             ]
+            return _hybrid_rerank(query, candidates, top_k=limit)
 
-        # SQLite fallback: strict SQL filter by tenant_id + exact cosine similarity in Python
+        # SQLite fallback: strict SQL filter by tenant_id + cosine similarity + hybrid IDF reranking
         stmt = (
             select(DocumentChunk, Document.title, Document.source)
             .join(Document, DocumentChunk.document_id == Document.id)
@@ -181,8 +230,7 @@ class RAGService:
                     score=sim,
                 )
             )
-        scored.sort(key=lambda r: r.score, reverse=True)
-        return scored[:limit]
+        return _hybrid_rerank(query, scored, top_k=limit)
 
     async def save_message(
         self,

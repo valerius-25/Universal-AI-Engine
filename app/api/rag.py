@@ -20,7 +20,12 @@ from app.schemas.schemas import (
 )
 from app.security.audit import record_audit_log
 from app.security.auth import AuthContext, require_permission
-from app.security.guard import PromptInjectionError, assert_safe_text
+from app.security.guard import (
+    CrossTenantAccessError,
+    PromptInjectionError,
+    assert_no_cross_tenant_payload,
+    assert_safe_text,
+)
 from app.security.rbac import has_user_permission
 
 router = APIRouter(prefix="/rag", tags=["RAG & Memory"])
@@ -126,6 +131,22 @@ async def query_rag(
         )
         await session.commit()
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+    try:
+        assert_no_cross_tenant_payload(payload.question, auth.tenant_slug, auth.tenant_id)
+    except CrossTenantAccessError as exc:
+        await record_audit_log(
+            session,
+            tenant_id=auth.tenant_id,
+            user_id=auth.user_id,
+            actor_type="user",
+            action="security.cross_tenant_request_blocked",
+            resource_type="rag_query",
+            details={"requested_tenant": exc.target_tenant, "caller_tenant": auth.tenant_slug},
+            ip_address=auth.ip_address,
+        )
+        await session.commit()
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
 
     if payload.force_local_model and not has_user_permission(auth.role, "routing:force_local"):
         raise HTTPException(

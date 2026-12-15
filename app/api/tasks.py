@@ -23,7 +23,12 @@ from app.schemas.schemas import (
 )
 from app.security.audit import record_audit_log
 from app.security.auth import AuthContext, require_permission
-from app.security.guard import PromptInjectionError, assert_safe_payload
+from app.security.guard import (
+    CrossTenantAccessError,
+    PromptInjectionError,
+    assert_no_cross_tenant_payload,
+    assert_safe_payload,
+)
 from app.security.rbac import has_user_permission
 
 router = APIRouter(tags=["Tasks & Orchestration"])
@@ -36,17 +41,15 @@ async def create_and_run_task(
     auth: AuthContext = Depends(require_permission("tasks:create")),
     session: AsyncSession = Depends(get_db_session),
 ) -> TaskResponse:
-    # Prompt injection guard on user goal & payload
+    # Prompt injection & cross-tenant access guard on user goal & payload
+    req_scan_obj = {
+        "title": payload.title,
+        "goal": payload.goal,
+        "input_payload": payload.input_payload,
+        "steps": [s.model_dump() for s in (payload.steps or [])],
+    }
     try:
-        assert_safe_payload(
-            {
-                "title": payload.title,
-                "goal": payload.goal,
-                "input_payload": payload.input_payload,
-                "steps": [s.model_dump() for s in (payload.steps or [])],
-            },
-            path="task_request",
-        )
+        assert_safe_payload(req_scan_obj, path="task_request")
     except PromptInjectionError as exc:
         await record_audit_log(
             session,
@@ -61,6 +64,25 @@ async def create_and_run_task(
         await session.commit()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+
+    try:
+        assert_no_cross_tenant_payload(req_scan_obj, auth.tenant_slug, auth.tenant_id)
+    except CrossTenantAccessError as exc:
+        await record_audit_log(
+            session,
+            tenant_id=auth.tenant_id,
+            user_id=auth.user_id,
+            actor_type="user",
+            action="security.cross_tenant_request_blocked",
+            resource_type="task",
+            details={"requested_tenant": exc.target_tenant, "caller_tenant": auth.tenant_slug},
+            ip_address=auth.ip_address,
+        )
+        await session.commit()
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
             detail=str(exc),
         ) from exc
 

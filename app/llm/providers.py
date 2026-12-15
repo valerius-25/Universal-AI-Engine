@@ -30,6 +30,8 @@ class LLMRequest:
     max_tokens: int = 1200
     timeout_seconds: float = 30.0
     json_mode: bool = False
+    tools: list[dict[str, Any]] | None = None
+    tool_choice: str | dict[str, Any] | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
 
 
@@ -44,6 +46,7 @@ class LLMResponse:
     execution_time_ms: int
     raw: dict[str, Any] = field(default_factory=dict)
     resource_metrics: dict[str, Any] = field(default_factory=dict)
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
 
 
 def estimate_tokens(text: str) -> int:
@@ -77,8 +80,10 @@ class OllamaProvider(BaseLLMProvider):
                 "num_predict": request.max_tokens,
             },
         }
-        if request.json_mode:
+        if request.json_mode and not request.tools:
             payload["format"] = "json"
+        if request.tools:
+            payload["tools"] = request.tools
 
         try:
             async with httpx.AsyncClient(timeout=request.timeout_seconds) as client:
@@ -89,7 +94,18 @@ class OllamaProvider(BaseLLMProvider):
             raise LLMProviderError(f"Ollama call failed ({self.base_url}): {exc}") from exc
 
         elapsed_ms = int((time.perf_counter() - start) * 1000)
-        content = (data.get("message") or {}).get("content", "")
+        msg_obj = data.get("message") or {}
+        content = msg_obj.get("content", "") or ""
+        raw_tool_calls = msg_obj.get("tool_calls") or []
+        tool_calls = [
+            {
+                "id": f"ollama-tc-{i}",
+                "name": (tc.get("function") or {}).get("name"),
+                "arguments": (tc.get("function") or {}).get("arguments") or {},
+            }
+            for i, tc in enumerate(raw_tool_calls)
+            if isinstance(tc, dict)
+        ]
         prompt_text = "\n".join(m.get("content", "") for m in request.messages)
         in_tokens = int(data.get("prompt_eval_count") or estimate_tokens(prompt_text))
         out_tokens = int(data.get("eval_count") or estimate_tokens(content))
@@ -120,6 +136,7 @@ class OllamaProvider(BaseLLMProvider):
             execution_time_ms=elapsed_ms,
             raw=data,
             resource_metrics=resource_metrics,
+            tool_calls=tool_calls,
         )
 
 
@@ -162,8 +179,12 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             "temperature": request.temperature,
             "max_tokens": request.max_tokens,
         }
-        if request.json_mode:
+        if request.json_mode and not request.tools:
             payload["response_format"] = {"type": "json_object"}
+        if request.tools:
+            payload["tools"] = request.tools
+            if request.tool_choice is not None:
+                payload["tool_choice"] = request.tool_choice
 
         try:
             async with httpx.AsyncClient(timeout=request.timeout_seconds) as client:
@@ -190,10 +211,28 @@ class OpenAICompatibleProvider(BaseLLMProvider):
         elapsed_ms = int((time.perf_counter() - start) * 1000)
         choices = data.get("choices") or []
         content = ""
+        tool_calls: list[dict[str, Any]] = []
         if choices:
             msg = choices[0].get("message") or {}
             content = (msg.get("content") or "").strip()
-        if not content:
+            for idx, tc in enumerate(msg.get("tool_calls") or []):
+                fn = tc.get("function") or {}
+                raw_args = fn.get("arguments") or "{}"
+                if isinstance(raw_args, str):
+                    try:
+                        parsed_args = json.loads(raw_args)
+                    except Exception:
+                        parsed_args = {"raw": raw_args}
+                else:
+                    parsed_args = raw_args
+                tool_calls.append(
+                    {
+                        "id": tc.get("id") or f"tc-{idx}",
+                        "name": fn.get("name"),
+                        "arguments": parsed_args,
+                    }
+                )
+        if not content and not tool_calls:
             raise LLMProviderError(f"Cloud LLM '{self.name}' returned empty content for model '{model_to_use}'")
         usage = data.get("usage") or {}
         prompt_text = "\n".join(m.get("content", "") for m in request.messages)
@@ -210,6 +249,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             execution_time_ms=elapsed_ms,
             raw=data,
             resource_metrics={"is_local": False, "base_url": self.base_url},
+            tool_calls=tool_calls,
         )
 
 
@@ -223,6 +263,16 @@ class MockLLMProvider(BaseLLMProvider):
         prompt_text = "\n".join(m.get("content", "") for m in request.messages)
         agent_name = str(request.metadata.get("agent_name", "general"))
 
+        tool_calls: list[dict[str, Any]] = []
+        if request.tools:
+            first_fn = (request.tools[0].get("function") or {})
+            tool_calls.append(
+                {
+                    "id": "mock-tc-0",
+                    "name": first_fn.get("name", "unknown_tool"),
+                    "arguments": {"mock": True, "agent_name": agent_name},
+                }
+            )
         if request.json_mode:
             content = json.dumps(self._build_structured_mock(agent_name, prompt_text), ensure_ascii=False)
         else:
@@ -244,6 +294,7 @@ class MockLLMProvider(BaseLLMProvider):
                 "is_local": self.name in ("ollama", "mock"),
                 "tokens_per_second": round(out_tokens / max(elapsed_ms / 1000.0, 0.001), 2),
             },
+            tool_calls=tool_calls,
         )
 
     @staticmethod

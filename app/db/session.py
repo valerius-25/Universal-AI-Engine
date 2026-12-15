@@ -53,6 +53,19 @@ class DatabaseManager:
             if conn.dialect.name == "postgresql":
                 await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
             await conn.run_sync(Base.metadata.create_all)
+            if conn.dialect.name == "postgresql":
+                # Lightweight additive migrations so existing home-server PostgreSQL upgrades cleanly
+                for ddl in (
+                    "ALTER TABLE leads ADD COLUMN IF NOT EXISTS external_id VARCHAR(64)",
+                    "ALTER TABLE leads ADD COLUMN IF NOT EXISTS service VARCHAR(128)",
+                    "ALTER TABLE leads ADD COLUMN IF NOT EXISTS estimated_amount DOUBLE PRECISION NOT NULL DEFAULT 0.0",
+                    "ALTER TABLE leads ADD COLUMN IF NOT EXISTS last_contacted_at TIMESTAMPTZ",
+                    "ALTER TABLE crm_tasks ADD COLUMN IF NOT EXISTS idempotency_key VARCHAR(128)",
+                    "ALTER TABLE sales_history ADD COLUMN IF NOT EXISTS external_id VARCHAR(64)",
+                    "ALTER TABLE sales_history ADD COLUMN IF NOT EXISTS status VARCHAR(32) NOT NULL DEFAULT 'won'",
+                    "ALTER TABLE llm_usage_logs ADD COLUMN IF NOT EXISTS metrics_json JSON NOT NULL DEFAULT '{}'",
+                ):
+                    await conn.execute(text(ddl))
 
     async def dispose(self) -> None:
         await self.engine.dispose()

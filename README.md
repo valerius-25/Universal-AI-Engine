@@ -65,6 +65,8 @@ pytest -v
 
 ## Архитектура
 
+Подробный сравнительный анализ моделей (Gemini, Groq, OpenRouter, Local Ollama), живые замеры скорости/токенов/Function Calling и расчёт себестоимости см. в [MODEL_BENCHMARK_REPORT.md](MODEL_BENCHMARK_REPORT.md).
+
 ```mermaid
 flowchart TB
     Client["REST Client / Swagger / Postman (X-API-Key, Idempotency-Key)"]

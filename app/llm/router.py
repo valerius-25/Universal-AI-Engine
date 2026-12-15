@@ -305,6 +305,8 @@ class LLMRouter:
         step_id: str | None = None,
         task_type: str | None = None,
         json_mode: bool = False,
+        tools: list[dict[str, Any]] | None = None,
+        tool_choice: str | dict[str, Any] | None = None,
         temperature: float | None = None,
         max_tokens: int | None = None,
         force_local: bool = False,
@@ -357,6 +359,8 @@ class LLMRouter:
                     max_tokens=max_tokens if max_tokens is not None else route.max_tokens,
                     timeout_seconds=route.timeout_seconds,
                     json_mode=json_mode,
+                    tools=tools,
+                    tool_choice=tool_choice,
                     metadata={"agent_name": agent_name, "task_type": task_type, "force_local": force_local},
                 )
                 attempt_start = time.perf_counter()
@@ -489,6 +493,7 @@ class LLMRouter:
         count, in_tok, out_tok, tot_tok, exec_ms, est_cost = (await session.execute(agg_stmt)).one()
 
         by_agent: dict[str, dict[str, Any]] = {}
+        by_model: dict[str, dict[str, Any]] = {}
         for row in logs:
             bucket = by_agent.setdefault(
                 row.agent_name,
@@ -501,6 +506,30 @@ class LLMRouter:
             if row.status == "error":
                 bucket["errors"] += 1
 
+            model_key = f"{row.provider}/{row.model_name}"
+            mb = by_model.setdefault(
+                model_key,
+                {
+                    "provider": row.provider,
+                    "model_name": row.model_name,
+                    "calls": 0,
+                    "input_tokens": 0,
+                    "output_tokens": 0,
+                    "total_tokens": 0,
+                    "execution_time_ms": 0,
+                    "estimated_cost": 0.0,
+                    "errors": 0,
+                },
+            )
+            mb["calls"] += 1
+            mb["input_tokens"] += row.input_tokens
+            mb["output_tokens"] += row.output_tokens
+            mb["total_tokens"] += row.total_tokens
+            mb["execution_time_ms"] += row.execution_time_ms
+            mb["estimated_cost"] = round(mb["estimated_cost"] + row.estimated_cost, 6)
+            if row.status == "error":
+                mb["errors"] += 1
+
         return {
             "task_id": task_id,
             "total_calls": int(count),
@@ -510,6 +539,7 @@ class LLMRouter:
             "execution_time_ms": int(exec_ms),
             "estimated_cost": round(float(est_cost), 6),
             "by_agent": by_agent,
+            "by_model": by_model,
             "logs": [
                 {
                     "id": row.id,

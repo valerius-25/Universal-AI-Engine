@@ -324,17 +324,21 @@ class Lead(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    external_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     customer_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("customers.id", ondelete="SET NULL"), nullable=True)
     company_name: Mapped[str] = mapped_column(String(255), nullable=False)
     contact_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     industry: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    service: Mapped[str | None] = mapped_column(String(128), nullable=True)
     email: Mapped[str | None] = mapped_column(String(255), nullable=True)
     phone: Mapped[str | None] = mapped_column(String(64), nullable=True)
     website: Mapped[str | None] = mapped_column(String(255), nullable=True)
     city: Mapped[str | None] = mapped_column(String(100), nullable=True)
     source: Mapped[str] = mapped_column(String(128), default="manual", nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="new", nullable=False)  # new | qualified | contacted | converted | lost
+    status: Mapped[str] = mapped_column(String(32), default="new", nullable=False)  # new | qualified | contacted | negotiation | converted | lost
     score: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    estimated_amount: Mapped[float] = mapped_column(Float, default=0.0, nullable=False)
+    last_contacted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
@@ -368,6 +372,7 @@ class Deal(Base):
 class CRMTask(Base):
     __tablename__ = "crm_tasks"
     __table_args__ = (
+        UniqueConstraint("tenant_id", "idempotency_key", name="uq_crm_tasks_tenant_idempotency"),
         Index("ix_crm_tasks_tenant_status", "tenant_id", "status"),
     )
 
@@ -383,6 +388,7 @@ class CRMTask(Base):
     due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     assigned_to_user_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     created_by_agent: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, onupdate=_utcnow, nullable=False)
 
@@ -414,10 +420,12 @@ class SalesHistory(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid)
     tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
+    external_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     customer_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("customers.id", ondelete="SET NULL"), nullable=True)
     deal_id: Mapped[str | None] = mapped_column(String(36), ForeignKey("deals.id", ondelete="SET NULL"), nullable=True)
     product_name: Mapped[str] = mapped_column(String(255), nullable=False)
     category: Mapped[str] = mapped_column(String(128), default="general", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="won", nullable=False)  # won | lost | refunded
     quantity: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
     unit_price: Mapped[float] = mapped_column(Float, nullable=False)
     total_amount: Mapped[float] = mapped_column(Float, nullable=False)

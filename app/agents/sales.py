@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import select
@@ -46,6 +47,27 @@ def score_lead_dict(lead: dict[str, Any]) -> int:
     return min(100, score)
 
 
+def _parse_as_of_date(raw: str | None) -> datetime:
+    if not raw:
+        return datetime.now(timezone.utc)
+    s = str(raw).strip()
+    if len(s) == 10:
+        dt = datetime.fromisoformat(f"{s}T23:59:59+00:00")
+    else:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
 class SalesAgent(BaseAgent):
     name = "sales"
 
@@ -55,6 +77,10 @@ class SalesAgent(BaseAgent):
         ctx: AgentExecutionContext,
     ) -> AgentStepResult:
         assert_agent_permission(self.name, "leads:read")
+
+        # Dedicated HITL callback-task discovery workflow for uncontacted new leads
+        if ctx.action == "propose_callback_tasks" or bool(ctx.input_data.get("propose_callback_tasks", False)):
+            return await self._propose_callback_tasks(session, ctx)
 
         # Collect candidate leads from upstream DAG steps OR tenant CRM database
         candidate_leads: list[dict[str, Any]] = []
@@ -186,22 +212,35 @@ class SalesAgent(BaseAgent):
         )
         analysis = _parse_json_safely(llm_resp.content)
 
-        # Optionally create a follow-up CRM task immediately (non-destructive action)
+        # Optionally create a follow-up CRM task immediately (idempotent on retries/failovers)
         created_crm_task_id: str | None = None
         if bool(ctx.input_data.get("create_followup_task", True)) and top_lead:
             assert_agent_permission(self.name, "crm_tasks:write")
-            crm_task = CRMTask(
-                tenant_id=ctx.tenant_id,
-                lead_id=top_lead.get("lead_id"),
-                title=f"Follow-up with {top_lead['company_name']}",
-                description=str(analysis.get("recommended_next_step") or "Schedule qualification call."),
-                priority="high" if top_lead["score"] >= 80 else "medium",
-                status="open",
-                created_by_agent=self.name,
-            )
-            session.add(crm_task)
-            await session.flush()
-            created_crm_task_id = crm_task.id
+            idem_key = f"sales-followup:{ctx.task_id}:{top_lead.get('lead_id') or top_lead['company_name']}"
+            existing_task = (
+                await session.execute(
+                    select(CRMTask).where(
+                        CRMTask.tenant_id == ctx.tenant_id,
+                        CRMTask.idempotency_key == idem_key,
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing_task is not None:
+                created_crm_task_id = existing_task.id
+            else:
+                crm_task = CRMTask(
+                    tenant_id=ctx.tenant_id,
+                    lead_id=top_lead.get("lead_id"),
+                    title=f"Follow-up with {top_lead['company_name']}",
+                    description=str(analysis.get("recommended_next_step") or "Schedule qualification call."),
+                    priority="high" if top_lead["score"] >= 80 else "medium",
+                    status="open",
+                    created_by_agent=self.name,
+                    idempotency_key=idem_key,
+                )
+                session.add(crm_task)
+                await session.flush()
+                created_crm_task_id = crm_task.id
 
         output: dict[str, Any] = {
             "scored_leads": scored_leads,
@@ -244,6 +283,125 @@ class SalesAgent(BaseAgent):
 
         return AgentStepResult(output=output)
 
+    async def _propose_callback_tasks(
+        self,
+        session: AsyncSession,
+        ctx: AgentExecutionContext,
+    ) -> AgentStepResult:
+        """Find uncontacted `new` leads created within the last N days and propose HITL callback CRM tasks."""
+        assert_agent_permission(self.name, "leads:read")
+        assert_agent_permission(self.name, "crm_tasks:write")
+
+        as_of = _parse_as_of_date(
+            ctx.input_data.get("as_of_date") or ctx.task_input.get("as_of_date")
+        )
+        lookback_days = int(ctx.input_data.get("lookback_days", 30))
+        cutoff = as_of - timedelta(days=lookback_days)
+
+        rows = (
+            await session.execute(
+                select(Lead)
+                .where(
+                    Lead.tenant_id == ctx.tenant_id,
+                    Lead.status == "new",
+                    Lead.last_contacted_at.is_(None),
+                )
+                .order_by(Lead.created_at.asc())
+            )
+        ).scalars().all()
+
+        matched_leads: list[dict[str, Any]] = []
+        proposed_tasks: list[dict[str, Any]] = []
+        for lead in rows:
+            created_utc = _as_utc(lead.created_at)
+            if created_utc is None or not (cutoff <= created_utc <= as_of):
+                continue
+            lead_ref = lead.external_id or lead.id
+            matched_leads.append(
+                {
+                    "id": lead.id,
+                    "external_id": lead.external_id,
+                    "company_name": lead.company_name,
+                    "service": lead.service or lead.industry,
+                    "source": lead.source,
+                    "estimated_amount": lead.estimated_amount,
+                    "created_at": created_utc.date().isoformat(),
+                }
+            )
+            proposed_tasks.append(
+                {
+                    "lead_id": lead.id,
+                    "external_lead_id": lead.external_id,
+                    "company_name": lead.company_name,
+                    "title": f"Callback: {lead.company_name} ({lead_ref})",
+                    "description": (
+                        f"Initial callback for uncontacted new lead {lead_ref} ({lead.company_name}), "
+                        f"service={lead.service or lead.industry or 'CRM'}, source={lead.source}, "
+                        f"estimated={lead.estimated_amount:.0f}."
+                    ),
+                    "priority": "high" if lead.estimated_amount >= 500000 else "medium",
+                    "idempotency_key": f"callback:{lead_ref}",
+                }
+            )
+
+        llm_resp = await ctx.llm_router.complete(
+            session,
+            tenant_id=ctx.tenant_id,
+            agent_name=self.name,
+            task_id=ctx.task_id,
+            step_id=ctx.step_id,
+            task_type=ctx.task_type,
+            json_mode=True,
+            force_local=ctx.force_local,
+            local_model_override=ctx.local_model_override,
+            parallel_slot=ctx.parallel_slot,
+            messages=[
+                {
+                    "role": "system",
+                    "content": (
+                        "You are a B2B Sales Assistant fluent in Armenian (հայերեն), Russian, and English. "
+                        "Always write human-readable values in the same language as the goal while keeping JSON keys in English. "
+                        "Summarize the uncontacted new leads found and the callback tasks proposed for manager approval. "
+                        "Return JSON with keys: summary (string), recommended_next_step (string)."
+                    ),
+                },
+                {
+                    "role": "user",
+                    "content": (
+                        f"Goal: {ctx.goal}\nAs of: {as_of.date().isoformat()} (last {lookback_days} days)\n"
+                        f"Matched uncontacted new leads: {json.dumps(matched_leads, ensure_ascii=False)}"
+                    ),
+                },
+            ],
+        )
+        analysis = _parse_json_safely(llm_resp.content)
+
+        output: dict[str, Any] = {
+            "as_of_date": as_of.date().isoformat(),
+            "lookback_days": lookback_days,
+            "matched_lead_external_ids": [m["external_id"] or m["id"] for m in matched_leads],
+            "matched_leads": matched_leads,
+            "proposed_callback_tasks": proposed_tasks,
+            "analysis": analysis,
+            "provider": llm_resp.provider,
+            "model_name": llm_resp.model_name,
+        }
+
+        if not proposed_tasks:
+            return AgentStepResult(output=output)
+
+        return AgentStepResult(
+            output=output,
+            pending_action=PendingActionProposal(
+                action_type="create_callback_tasks",
+                summary=(
+                    f"Approve creating {len(proposed_tasks)} callback CRM task(s) for uncontacted new leads: "
+                    f"{', '.join(output['matched_lead_external_ids'])}."
+                ),
+                payload={"tasks": proposed_tasks},
+            ),
+        )
+
     async def execute_approved_action(
         self,
         session: AsyncSession,
@@ -253,6 +411,61 @@ class SalesAgent(BaseAgent):
         action_type: str,
         payload: dict[str, Any],
     ) -> dict[str, Any]:
+        if action_type == "create_callback_tasks":
+            assert_agent_permission(self.name, "crm_tasks:write")
+            tasks_data = payload.get("tasks") or []
+            created_ids: list[str] = []
+            skipped_duplicate_ids: list[str] = []
+
+            for item in tasks_data:
+                idem_key = item.get("idempotency_key")
+                if idem_key:
+                    existing = (
+                        await session.execute(
+                            select(CRMTask).where(
+                                CRMTask.tenant_id == tenant_id,
+                                CRMTask.idempotency_key == idem_key,
+                            )
+                        )
+                    ).scalar_one_or_none()
+                    if existing is not None:
+                        skipped_duplicate_ids.append(existing.id)
+                        continue
+                row = CRMTask(
+                    tenant_id=tenant_id,
+                    lead_id=item.get("lead_id"),
+                    title=str(item.get("title") or "Lead Callback"),
+                    description=item.get("description"),
+                    priority=str(item.get("priority") or "medium"),
+                    status="open",
+                    created_by_agent=self.name,
+                    idempotency_key=idem_key,
+                )
+                session.add(row)
+                await session.flush()
+                created_ids.append(row.id)
+
+            await record_audit_log(
+                session,
+                tenant_id=tenant_id,
+                user_id=user_id,
+                actor_type="agent",
+                action="crm.callback_tasks_created_via_hitl",
+                resource_type="crm_task",
+                details={
+                    "created_count": len(created_ids),
+                    "skipped_duplicates": len(skipped_duplicate_ids),
+                    "task_ids": created_ids,
+                },
+            )
+            return {
+                "action_type": action_type,
+                "created_count": len(created_ids),
+                "skipped_duplicates": len(skipped_duplicate_ids),
+                "created_task_ids": created_ids,
+                "existing_task_ids": skipped_duplicate_ids,
+            }
+
         assert_agent_permission(self.name, "deals:write")
         if action_type == "create_deal":
             deal = Deal(

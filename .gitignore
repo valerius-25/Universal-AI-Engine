@@ -11,6 +11,9 @@ venv/
 # Environment
 .env
 
+# Private employer test datasets (never push to public GitHub)
+employer_test_data/
+
 # IDE
 .vscode/
 .idea/

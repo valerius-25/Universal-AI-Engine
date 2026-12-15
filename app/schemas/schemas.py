@@ -289,9 +289,11 @@ class CustomerResponse(BaseModel):
 
 class LeadCreate(BaseModel):
     company_name: str = Field(..., min_length=1, max_length=255)
+    external_id: str | None = None
     customer_id: str | None = None
     contact_name: str | None = None
     industry: str | None = None
+    service: str | None = None
     email: str | None = None
     phone: str | None = None
     website: str | None = None
@@ -299,12 +301,16 @@ class LeadCreate(BaseModel):
     source: str = "manual"
     status: str = "new"
     score: int = Field(default=0, ge=0, le=100)
+    estimated_amount: float = Field(default=0.0, ge=0.0)
+    last_contacted_at: datetime | None = None
     notes: str | None = None
 
 
 class LeadUpdate(BaseModel):
     status: str | None = None
     score: int | None = Field(default=None, ge=0, le=100)
+    estimated_amount: float | None = Field(default=None, ge=0.0)
+    last_contacted_at: datetime | None = None
     notes: str | None = None
     contact_name: str | None = None
 
@@ -314,10 +320,12 @@ class LeadResponse(BaseModel):
 
     id: str
     tenant_id: str
+    external_id: str | None
     customer_id: str | None
     company_name: str
     contact_name: str | None
     industry: str | None
+    service: str | None
     email: str | None
     phone: str | None
     website: str | None
@@ -325,6 +333,8 @@ class LeadResponse(BaseModel):
     source: str
     status: str
     score: int
+    estimated_amount: float
+    last_contacted_at: datetime | None
     notes: str | None
     idempotency_key: str | None
     created_at: datetime
@@ -398,6 +408,7 @@ class CRMTaskResponse(BaseModel):
     status: str
     due_date: datetime | None
     created_by_agent: str | None
+    idempotency_key: str | None = None
     created_at: datetime
 
 
@@ -429,10 +440,12 @@ class MessageResponse(BaseModel):
 
 
 class SalesHistoryCreate(BaseModel):
+    external_id: str | None = None
     customer_id: str | None = None
     deal_id: str | None = None
     product_name: str = Field(..., min_length=1, max_length=255)
     category: str = "general"
+    status: str = "won"
     quantity: int = Field(default=1, ge=1)
     unit_price: float = Field(..., ge=0.0)
     total_amount: float | None = Field(default=None, ge=0.0)
@@ -446,10 +459,12 @@ class SalesHistoryResponse(BaseModel):
 
     id: str
     tenant_id: str
+    external_id: str | None
     customer_id: str | None
     deal_id: str | None
     product_name: str
     category: str
+    status: str
     quantity: int
     unit_price: float
     total_amount: float

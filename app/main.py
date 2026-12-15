@@ -7,7 +7,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.api import crm, rag, routing, tasks
 from app.api.dag_widget import DAG_WIDGET_SNIPPET
@@ -143,6 +143,10 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
         docs_url=None,
     )
+
+    @app.get("/", include_in_schema=False)
+    async def root_redirect() -> RedirectResponse:
+        return RedirectResponse(url="/docs")
 
     @app.get("/docs", include_in_schema=False)
     async def custom_dark_swagger_ui() -> HTMLResponse:
