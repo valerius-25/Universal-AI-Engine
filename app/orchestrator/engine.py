@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any
 
@@ -13,7 +14,12 @@ from sqlalchemy.orm import selectinload
 
 from app.agents.base import AgentExecutionContext, AgentStepResult, BaseAgent, PendingActionProposal
 from app.db.models import PendingAction, Task, TaskStep
-from app.db.session import get_db_manager
+from app.db.session import (
+    enable_db_rls_bypass,
+    get_db_manager,
+    reset_db_tenant_context,
+    set_db_tenant_context,
+)
 from app.llm.providers import LLMAllProvidersExhaustedError
 from app.llm.router import LLMRouter, get_llm_router
 from app.orchestrator.dag import DAGValidationError, StepSpec, validate_dag
@@ -36,6 +42,79 @@ class DAGOrchestrator:
         self.agents = agents
         self.llm_router = llm_router or get_llm_router()
         self._session_factory = session_factory
+        self._background_tasks: set[asyncio.Task[Any]] = set()
+
+    @asynccontextmanager
+    async def _tenant_session(self, tenant_id: str):
+        """Yield an AsyncSession bound to PostgreSQL RLS `app.current_tenant_id` and reset it on exit."""
+        async with self.session_factory() as session:
+            await set_db_tenant_context(session, tenant_id)
+            try:
+                yield session
+            finally:
+                await reset_db_tenant_context(session)
+
+    def schedule_background_execution(self, tenant_id: str, task_id: str) -> asyncio.Task[Any]:
+        """Run `execute_task` asynchronously in the background without holding an HTTP connection open."""
+        async def _runner() -> None:
+            try:
+                await self.execute_task(tenant_id, task_id)
+            except Exception:
+                logger.exception("Unhandled error in background DAG task %s", task_id)
+
+        bg = asyncio.create_task(_runner(), name=f"dag-task-{task_id}")
+        self._background_tasks.add(bg)
+        bg.add_done_callback(self._background_tasks.discard)
+        return bg
+
+    async def shutdown_background_tasks(self, timeout: float = 5.0) -> None:
+        """Gracefully cancel and await tracked background DAG tasks on server shutdown."""
+        if not self._background_tasks:
+            return
+        pending = list(self._background_tasks)
+        for t in pending:
+            t.cancel()
+        await asyncio.wait(pending, timeout=timeout)
+
+    async def recover_interrupted_tasks(self) -> int:
+        """On server startup, transition any tasks/steps left stuck in `running` due to restart/crash.
+
+        Marks stuck steps as `failed` and tasks as `interrupted` so callers can inspect status
+        and safely continue via `POST /tasks/{id}/resume` without repeating completed steps.
+        """
+        async with self.session_factory() as session:
+            await enable_db_rls_bypass(session)
+            try:
+                stuck_steps = (
+                    await session.execute(select(TaskStep).where(TaskStep.status == "running"))
+                ).scalars().all()
+                for s in stuck_steps:
+                    s.status = "failed"
+                    s.error_message = (
+                        "Interrupted by server restart; safe to resume via POST /tasks/{id}/resume."
+                    )
+                    s.completed_at = _utcnow()
+
+                stuck_tasks = (
+                    await session.execute(select(Task).where(Task.status == "running"))
+                ).scalars().all()
+                for t in stuck_tasks:
+                    t.status = "interrupted"
+                    t.error_message = (
+                        "Task was interrupted by server restart. Call POST /tasks/{id}/resume "
+                        "to continue from the interrupted step without re-running completed steps."
+                    )
+
+                await session.commit()
+                if stuck_tasks or stuck_steps:
+                    logger.warning(
+                        "Recovered %d interrupted task(s) and %d running step(s) on startup.",
+                        len(stuck_tasks),
+                        len(stuck_steps),
+                    )
+                return len(stuck_tasks)
+            finally:
+                await reset_db_tenant_context(session)
 
     @property
     def session_factory(self) -> async_sessionmaker[AsyncSession]:
@@ -129,7 +208,7 @@ class DAGOrchestrator:
 
     async def execute_task(self, tenant_id: str, task_id: str) -> Task:
         """Execute all runnable DAG waves in parallel until completion, failure, or HITL pause."""
-        async with self.session_factory() as session:
+        async with self._tenant_session(tenant_id) as session:
             task = await self._load_task(session, tenant_id, task_id)
             if task is None:
                 raise ValueError(f"Task '{task_id}' not found.")
@@ -138,7 +217,7 @@ class DAGOrchestrator:
             await session.commit()
 
         while True:
-            async with self.session_factory() as session:
+            async with self._tenant_session(tenant_id) as session:
                 task = await self._load_task(session, tenant_id, task_id)
                 assert task is not None
                 steps_by_key = {s.step_key: s for s in task.steps}
@@ -262,7 +341,7 @@ class DAGOrchestrator:
     ) -> None:
         agent = self.agents.get(agent_name)
         if agent is None:
-            async with self.session_factory() as session:
+            async with self._tenant_session(tenant_id) as session:
                 step = await session.get(TaskStep, step_id)
                 if step:
                     step.status = "failed"
@@ -270,7 +349,7 @@ class DAGOrchestrator:
                     await session.commit()
             return
 
-        async with self.session_factory() as session:
+        async with self._tenant_session(tenant_id) as session:
             step = await session.get(TaskStep, step_id)
             assert step is not None
             step.status = "running"
@@ -282,7 +361,7 @@ class DAGOrchestrator:
         attempts_allowed = max(0, int(max_retries)) + 1
 
         for attempt in range(attempts_allowed):
-            async with self.session_factory() as session:
+            async with self._tenant_session(tenant_id) as session:
                 ctx = AgentExecutionContext(
                     tenant_id=tenant_id,
                     user_id=task_meta["user_id"],
@@ -379,7 +458,7 @@ class DAGOrchestrator:
                     )
 
         # Exhausted retries -> mark step failed
-        async with self.session_factory() as session:
+        async with self._tenant_session(tenant_id) as session:
             step = await session.get(TaskStep, step_id)
             if step is not None:
                 step.status = "failed"
@@ -400,9 +479,10 @@ class DAGOrchestrator:
         user_id: str | None,
         override_step_inputs: dict[str, dict[str, Any]] | None = None,
         ip_address: str | None = None,
+        run_in_background: bool = False,
     ) -> Task:
-        """Resume a failed/paused task from failed steps WITHOUT re-running completed steps."""
-        async with self.session_factory() as session:
+        """Resume a failed/interrupted/deferred task from failed steps WITHOUT re-running completed steps."""
+        async with self._tenant_session(tenant_id) as session:
             task = await self._load_task(session, tenant_id, task_id)
             if task is None:
                 raise ValueError(f"Task '{task_id}' not found.")
@@ -410,12 +490,12 @@ class DAGOrchestrator:
                 return task
             if task.status == "waiting_confirmation":
                 raise ValueError(
-                    "Task is waiting for human confirmation. Use POST /api/v1/actions/{action_id}/decision."
+                    "Task is waiting for human confirmation. Use POST /actions/{action_id}/decision."
                 )
 
             reset_keys: list[str] = []
             for step in task.steps:
-                if step.status == "failed":
+                if step.status in ("failed", "running"):
                     step.status = "pending"
                     step.error_message = None
                     step.retry_count = 0
@@ -426,7 +506,7 @@ class DAGOrchestrator:
                         step.input_data = merged
                     reset_keys.append(step.step_key)
 
-            task.status = "running"
+            task.status = "pending" if run_in_background else "running"
             task.error_message = None
             await record_audit_log(
                 session,
@@ -436,10 +516,13 @@ class DAGOrchestrator:
                 action="task.resume",
                 resource_type="task",
                 resource_id=task.id,
-                details={"reset_steps": reset_keys},
+                details={"reset_steps": reset_keys, "run_in_background": run_in_background},
                 ip_address=ip_address,
             )
             await session.commit()
+            if run_in_background:
+                self.schedule_background_execution(tenant_id, task_id)
+                return await self._load_task_required(session, tenant_id, task_id)
 
         return await self.execute_task(tenant_id, task_id)
 
@@ -457,7 +540,7 @@ class DAGOrchestrator:
         if decision not in ("approve", "reject"):
             raise ValueError("Decision must be 'approve' or 'reject'.")
 
-        async with self.session_factory() as session:
+        async with self._tenant_session(tenant_id) as session:
             stmt = select(PendingAction).where(
                 PendingAction.id == action_id,
                 PendingAction.tenant_id == tenant_id,
@@ -543,7 +626,7 @@ class DAGOrchestrator:
 
         # If approved, resume executing remaining downstream DAG steps!
         updated_task = await self.execute_task(tenant_id, task_id)
-        async with self.session_factory() as session:
+        async with self._tenant_session(tenant_id) as session:
             reloaded_action = await session.get(PendingAction, action_id)
             assert reloaded_action is not None
             return reloaded_action, updated_task

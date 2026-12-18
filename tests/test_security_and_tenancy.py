@@ -190,3 +190,70 @@ async def test_crm_full_crud_and_cross_tenant_delete_isolation(test_env):
     assert (await client.delete(f"/crm/customers/{cid}", headers=acme)).status_code == 204
     assert (await client.get(f"/crm/customers/{cid}", headers=acme)).status_code == 404
 
+
+@pytest.mark.asyncio
+async def test_postgres_rls_enforced_without_where_clause_and_pgvector_native_type(test_env):
+    """When running on PostgreSQL (e.g. CI pgvector/pg16 job), verify DB-level RLS blocks cross-tenant reads
+    EVEN WITHOUT ANY `WHERE tenant_id = ...` clause, fails closed when tenant context is unset,
+    and confirms `document_chunks.embedding` uses native pgvector VECTOR(384).
+    """
+    from sqlalchemy import text
+
+    db_manager = test_env["db_manager"]
+    if not db_manager.is_postgres:
+        pytest.skip("PostgreSQL-only RLS & pgvector verification (set TEST_DATABASE_URL to execute)")
+
+    acme_id = test_env["seed"]["tenants"]["acme-dental"]
+    nordic_id = test_env["seed"]["tenants"]["nordic-saas"]
+
+    async with db_manager.engine.begin() as conn:
+        # Ensure non-superuser role exists (superusers bypass RLS by PostgreSQL design)
+        await conn.execute(
+            text(
+                """
+                DO $$
+                BEGIN
+                    IF NOT EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'agent_app_test') THEN
+                        CREATE ROLE agent_app_test NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+                    END IF;
+                END
+                $$;
+                GRANT USAGE ON SCHEMA public TO agent_app_test;
+                GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO agent_app_test;
+                """
+            )
+        )
+        # Verify native pgvector column type on document_chunks.embedding
+        col_type = (
+            await conn.execute(
+                text(
+                    "SELECT format_type(a.atttypid, a.atttypmod) "
+                    "FROM pg_attribute a JOIN pg_class c ON a.attrelid = c.oid "
+                    "WHERE c.relname = 'document_chunks' AND a.attname = 'embedding'"
+                )
+            )
+        ).scalar_one()
+        assert col_type == "vector(384)"
+
+        # Switch to non-superuser role inside transaction -> PostgreSQL RLS MUST enforce isolation!
+        await conn.execute(text("SET LOCAL ROLE agent_app_test"))
+
+        # 1. Fail-closed: missing tenant context -> bare SELECT returns 0 rows!
+        await conn.execute(text("SELECT set_config('app.bypass_rls', 'off', true)"))
+        await conn.execute(text("SELECT set_config('app.current_tenant_id', '', true)"))
+        rows_no_ctx = (await conn.execute(text("SELECT company_name FROM leads"))).scalars().all()
+        assert rows_no_ctx == []
+
+        # 2. Tenant A context -> bare SELECT WITHOUT WHERE returns ONLY Acme leads!
+        await conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": acme_id})
+        acme_rows = (await conn.execute(text("SELECT company_name FROM leads"))).scalars().all()
+        assert "Avan Modern Dentistry" in acme_rows
+        assert "Helsinki Maritime Systems" not in acme_rows
+
+        # 3. Tenant B context -> bare SELECT WITHOUT WHERE returns ONLY Nordic leads!
+        await conn.execute(text("SELECT set_config('app.current_tenant_id', :tid, true)"), {"tid": nordic_id})
+        nordic_rows = (await conn.execute(text("SELECT company_name FROM leads"))).scalars().all()
+        assert "Helsinki Maritime Systems" in nordic_rows
+        assert "Avan Modern Dentistry" not in nordic_rows
+
+

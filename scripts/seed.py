@@ -24,12 +24,13 @@ from app.db.models import (
     Tenant,
     User,
 )
-from app.db.session import get_db_manager
+from app.db.session import enable_db_rls_bypass, get_db_manager, reset_db_tenant_context
 from app.rag.service import get_rag_service
 
 
 async def seed_database(session: AsyncSession, settings=None) -> dict[str, dict[str, str]]:
     """Seed two isolated tenants with realistic B2B data. Safe to run repeatedly."""
+    await enable_db_rls_bypass(session)
     existing = (
         await session.execute(select(Tenant).where(Tenant.slug == "acme-dental"))
     ).scalar_one_or_none()
@@ -356,6 +357,7 @@ async def seed_database(session: AsyncSession, settings=None) -> dict[str, dict[
     )
 
     await session.commit()
+    await reset_db_tenant_context(session)
     return {
         "tenants": {t_acme.slug: t_acme.id, t_nordic.slug: t_nordic.id},
         "api_keys": {

@@ -7,8 +7,8 @@ on:
     branches: ["master", "main"]
 
 jobs:
-  test:
-    name: Run pytest suite
+  test-sqlite:
+    name: Pytest (SQLite fast suite)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -23,15 +23,48 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Run all automated tests
+      - name: Run pytest on SQLite
+        run: pytest -v
+
+  test-postgres-pgvector:
+    name: Pytest (Real PostgreSQL 16 + pgvector + RLS)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: agent_engine
+          POSTGRES_PASSWORD: agent_engine
+          POSTGRES_DB: agent_engine_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run full pytest suite against real PostgreSQL 16 + pgvector + RLS
+        env:
+          TEST_DATABASE_URL: postgresql+asyncpg://agent_engine:agent_engine@localhost:5432/agent_engine_test
         run: pytest -v
 
   # Optional instant deploy to your home server over Tailscale!
-  # Only runs if you add GitHub Repository Secrets:
-  #   TS_OAUTH_CLIENT_ID, TS_OAUTH_SECRET, SERVER_HOST, SERVER_USER, SERVER_SSH_KEY, SERVER_REPO_DIR
   deploy:
     name: Deploy to Home Server (Tailscale)
-    needs: test
+    needs: [test-sqlite, test-postgres-pgvector]
     if: github.event_name == 'push' && vars.ENABLE_TAILSCALE_DEPLOY == 'true'
     runs-on: ubuntu-latest
     steps:

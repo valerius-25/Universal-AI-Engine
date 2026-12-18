@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Tenant, User
-from app.db.session import get_db_session
+from app.db.session import get_db_session, set_db_tenant_context
 from app.security.rbac import has_user_permission
 
 
@@ -51,6 +51,8 @@ async def get_auth_context(
             detail="Invalid or inactive API key.",
         )
     user, tenant = row
+    # Enforce database-level PostgreSQL Row-Level Security (RLS) for this request's DB session
+    await set_db_tenant_context(session, tenant.id)
     ip_addr = request.client.host if request.client else None
     return AuthContext(
         tenant_id=tenant.id,

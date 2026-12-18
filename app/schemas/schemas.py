@@ -32,6 +32,10 @@ class TaskCreateRequest(BaseModel):
     steps: list[TaskStepSpecIn] | None = None
     max_steps: int | None = Field(default=None, ge=1, le=50)
     execute_immediately: bool = True
+    run_in_background: bool = Field(
+        default=False,
+        description="If true, schedules DAG asynchronously and immediately returns HTTP 202 Accepted. Poll GET /tasks/{id} for progress.",
+    )
     force_local_model: bool = Field(
         default=False,
         description="Admin-only flag: route this task directly to the local Ollama model (e.g. llama-3.1-8B).",
@@ -44,6 +48,7 @@ class TaskCreateRequest(BaseModel):
 
 class TaskResumeRequest(BaseModel):
     override_step_inputs: dict[str, dict[str, Any]] | None = None
+    run_in_background: bool = False
 
 
 class TaskStepResponse(BaseModel):

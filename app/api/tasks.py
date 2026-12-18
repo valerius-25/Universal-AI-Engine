@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -37,6 +37,7 @@ router = APIRouter(tags=["Tasks & Orchestration"])
 @router.post("/tasks", response_model=TaskResponse, status_code=status.HTTP_201_CREATED)
 async def create_and_run_task(
     payload: TaskCreateRequest,
+    response: Response,
     idempotency_key: str | None = Header(default=None, alias="Idempotency-Key"),
     auth: AuthContext = Depends(require_permission("tasks:create")),
     session: AsyncSession = Depends(get_db_session),
@@ -151,7 +152,11 @@ async def create_and_run_task(
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     if created_new and payload.execute_immediately:
-        task = await orchestrator.execute_task(auth.tenant_id, task.id)
+        if payload.run_in_background:
+            orchestrator.schedule_background_execution(auth.tenant_id, task.id)
+            response.status_code = status.HTTP_202_ACCEPTED
+        else:
+            task = await orchestrator.execute_task(auth.tenant_id, task.id)
 
     return TaskResponse.model_validate(task)
 
@@ -196,6 +201,7 @@ async def get_task(
 @router.post("/tasks/{task_id}/resume", response_model=TaskResponse)
 async def resume_task(
     task_id: str,
+    response: Response,
     body: TaskResumeRequest | None = None,
     auth: AuthContext = Depends(require_permission("tasks:resume")),
     session: AsyncSession = Depends(get_db_session),
@@ -216,6 +222,7 @@ async def resume_task(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     orchestrator = get_orchestrator()
+    run_bg = bool(body.run_in_background) if body else False
     try:
         task = await orchestrator.resume_task(
             tenant_id=auth.tenant_id,
@@ -223,10 +230,13 @@ async def resume_task(
             user_id=auth.user_id,
             override_step_inputs=body.override_step_inputs if body else None,
             ip_address=auth.ip_address,
+            run_in_background=run_bg,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
 
+    if run_bg:
+        response.status_code = status.HTTP_202_ACCEPTED
     return TaskResponse.model_validate(task)
 
 

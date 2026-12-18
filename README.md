@@ -57,9 +57,14 @@ python3.12 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# Запуск всех тестов (использует изолированную async SQLite БД — Docker не обязателен)
+# Запуск всех тестов локально на SQLite (без Docker):
 pytest -v
+
+# Запуск тех же тестов на реальном PostgreSQL 16 + pgvector + RLS:
+TEST_DATABASE_URL=postgresql+asyncpg://agent_engine:agent_engine@localhost:5432/agent_engine pytest -v
 ```
+
+*(В GitHub Actions `.github/workflows/ci.yml` оба прогона — и SQLite, и реальный `pgvector/pgvector:pg16` с проверкой RLS — выполняются автоматически при каждом `git push`.)*
 
 ---
 
@@ -156,11 +161,11 @@ app/
    - На PostgreSQL используется нативный `pgvector` (`VECTOR(384)` + оператор косинусного расстояния `<=>`) с обязательным `WHERE tenant_id = :tenant_id`.
    - Ответы возвращают структурированные `citations` (`document_id`, `title`, `source`, `chunk_index`, `score`, `snippet`), а диалоги сохраняются в `conversation_messages`.
 
-4. **Security & Multi-tenancy**
-   - Полная изоляция всех 17 сущностей по `tenant_id` (чужие ID возвращают `404`).
+4. **Security & Multi-tenancy (Defense-in-Depth)**
+   - Двойная изоляция всех 15 тенантных таблиц: фильтрация `tenant_id` в приложении **+ fail-closed PostgreSQL Row-Level Security (`RLS`)** через `app.current_tenant_id` (с не-суперпользовательской ролью `agent_app` `NOBYPASSRLS` в `docker/init-db.sql`).
    - RBAC для пользователей (`admin`, `manager`, `agent`, `viewer`) + матрица прав агентов `AGENT_PERMISSIONS`.
-   - Защита от prompt injection (EN/RU шаблоны) с логированием попыток в `audit_logs`.
-   - Поддержка заголовка `Idempotency-Key` для `POST /tasks`, `POST /crm/leads`, `POST /crm/deals`.
+   - Защита от prompt injection (EN/RU/HY) и явных кросс-тенантных запросов (`HTTP 403`) с логированием в `audit_logs`.
+   - Поддержка заголовка `Idempotency-Key` для `POST /tasks`, `POST /crm/leads`, `POST /crm/deals` и `crm_tasks`.
 
 ---
 
@@ -230,7 +235,7 @@ curl -X POST http://localhost:8000/tasks/<TASK_ID>/resume \
 
 ## Осознанные компромиссы MVP (скорость vs. production)
 
-1. **Монолит и синхронный запуск DAG по умолчанию**: `POST /tasks` по умолчанию (`execute_immediately=true`) сразу прогоняет DAG в рамках запроса для удобства тестирования через Swagger и `pytest`. В production длинные графы стоит вынести в Celery/ARQ/Temporal worker с webhooks/SSE.
+1. **Фоновый и синхронный запуск DAG (`run_in_background`)**: `POST /tasks` поддерживает оба режима — синхронный (`run_in_background=false`, удобно для быстрых тестов в Swagger) и неблокирующий фоновый (`run_in_background=true`, мгновенный `HTTP 202 Accepted` + опрос `GET /tasks/{id}` и авто-восстановление прерванных при рестарте задач через `recover_interrupted_tasks` + `/resume`). Для горизонтального масштабирования на десятки воркеров поверх этой же модели состояний легко подключаются ARQ/Celery/Temporal.
 2. **Автосоздание таблиц вместо Alembic**: для скорости старта схемы поднимаются через `Base.metadata.create_all` (+ `CREATE EXTENSION IF NOT EXISTS vector`). При переходе к production нужно добавить Alembic-миграции и HNSW/IVFFlat-индексы на `document_chunks.embedding`.
 3. **Лёгкие локальные эмбеддинги по умолчанию**: `local_hash` (384-dim n-gram/token hashing) позволяет мгновенно запускать RU/EN RAG без скачивания гигабайтных моделей. Для семантического поиска высокого качества достаточно переключить `EMBEDDING_PROVIDER=ollama` (`OLLAMA_EMBEDDING_MODEL=nomic-embed-text`) или `openai_compatible` в `.env`.
 4. **Аутентификация по API-ключу**: вместо полного OAuth2/JWT + bcrypt реализованы tenant-scoped API-ключи (`X-API-Key`) и RBAC-роли. Это даёт мгновенную проверяемость мультитенантности и прав без boilerplate-кода авторизации.

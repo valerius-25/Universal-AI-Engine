@@ -1,17 +1,18 @@
-"""Shared pytest fixtures: isolated async SQLite DB per test, seeded 2 tenants, mock LLM router."""
+"""Shared pytest fixtures: supports BOTH fast local SQLite AND real PostgreSQL + pgvector + RLS via TEST_DATABASE_URL."""
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
-import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 
 from app.agents.registry import build_default_agents
 from app.api.deps import set_orchestrator
 from app.config import Settings
-from app.db.session import configure_db_manager
+from app.db.session import Base, configure_db_manager, enable_db_rls_bypass
 from app.llm.providers import BaseLLMProvider, LLMProviderError, LLMRequest, LLMResponse, MockLLMProvider
 from app.llm.router import LLMRouter, set_llm_router
 from app.main import create_app
@@ -34,10 +35,23 @@ class AlwaysFailProvider(BaseLLMProvider):
 
 @pytest_asyncio.fixture
 async def test_env(tmp_path: Path):
-    db_file = tmp_path / "test_agent_engine.db"
-    db_url = f"sqlite+aiosqlite:///{db_file}"
+    pg_test_url = os.getenv("TEST_DATABASE_URL", "").strip()
+    if pg_test_url:
+        db_url = pg_test_url
+    else:
+        db_file = tmp_path / "test_agent_engine.db"
+        db_url = f"sqlite+aiosqlite:///{db_file}"
+
     db_manager = configure_db_manager(db_url)
     await db_manager.init_db()
+
+    # On persistent PostgreSQL test DB, truncate all tables cleanly before each test
+    if db_manager.is_postgres:
+        table_names = ", ".join(t.name for t in reversed(Base.metadata.sorted_tables))
+        async with db_manager.session_factory() as session:
+            await enable_db_rls_bypass(session)
+            await session.execute(text(f"TRUNCATE TABLE {table_names} RESTART IDENTITY CASCADE"))
+            await session.commit()
 
     settings = Settings(
         _env_file=None,
@@ -99,5 +113,6 @@ async def test_env(tmp_path: Path):
             "nordic_headers": {"X-API-Key": "nordic-admin-key"},
         }
 
+    await orchestrator.shutdown_background_tasks()
     set_orchestrator(None)
     await db_manager.dispose()

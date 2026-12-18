@@ -1,4 +1,4 @@
-"""Async SQLAlchemy engine and session management."""
+"""Async SQLAlchemy engine, session management, additive migrations, and PostgreSQL RLS helpers."""
 
 from __future__ import annotations
 
@@ -15,9 +15,53 @@ from sqlalchemy.orm import DeclarativeBase
 
 from app.config import get_settings
 
+TENANT_SCOPED_TABLES: tuple[str, ...] = (
+    "model_routing_configs",
+    "tasks",
+    "task_steps",
+    "pending_actions",
+    "llm_usage_logs",
+    "audit_logs",
+    "documents",
+    "document_chunks",
+    "conversation_messages",
+    "customers",
+    "leads",
+    "deals",
+    "crm_tasks",
+    "messages",
+    "sales_history",
+)
+
 
 class Base(DeclarativeBase):
     pass
+
+
+async def set_db_tenant_context(session: AsyncSession, tenant_id: str) -> None:
+    """Bind PostgreSQL session variable `app.current_tenant_id` for database-level RLS enforcement."""
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        await session.execute(text("SELECT set_config('app.bypass_rls', 'off', false)"))
+        await session.execute(
+            text("SELECT set_config('app.current_tenant_id', :tid, false)"),
+            {"tid": tenant_id},
+        )
+
+
+async def enable_db_rls_bypass(session: AsyncSession) -> None:
+    """Explicitly enable RLS bypass for trusted system jobs (startup recovery, seeding)."""
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        await session.execute(text("SELECT set_config('app.bypass_rls', 'on', false)"))
+
+
+async def reset_db_tenant_context(session: AsyncSession) -> None:
+    """Clear session-level RLS GUCs before returning a pooled connection."""
+    if session.bind is not None and session.bind.dialect.name == "postgresql":
+        try:
+            await session.execute(text("SELECT set_config('app.current_tenant_id', '', false)"))
+            await session.execute(text("SELECT set_config('app.bypass_rls', 'off', false)"))
+        except Exception:
+            pass
 
 
 class DatabaseManager:
@@ -66,6 +110,41 @@ class DatabaseManager:
                     "ALTER TABLE llm_usage_logs ADD COLUMN IF NOT EXISTS metrics_json JSON NOT NULL DEFAULT '{}'",
                 ):
                     await conn.execute(text(ddl))
+
+                # Enable fail-closed PostgreSQL Row-Level Security (RLS) on all tenant-scoped tables
+                for tbl in TENANT_SCOPED_TABLES:
+                    await conn.execute(text(f"ALTER TABLE {tbl} ENABLE ROW LEVEL SECURITY"))
+                    await conn.execute(text(f"ALTER TABLE {tbl} FORCE ROW LEVEL SECURITY"))
+                    await conn.execute(text(f"DROP POLICY IF EXISTS tenant_isolation_policy ON {tbl}"))
+                    await conn.execute(
+                        text(
+                            f"CREATE POLICY tenant_isolation_policy ON {tbl} "
+                            "USING ("
+                            "  current_setting('app.bypass_rls', true) = 'on' "
+                            "  OR tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')"
+                            ") "
+                            "WITH CHECK ("
+                            "  current_setting('app.bypass_rls', true) = 'on' "
+                            "  OR tenant_id = NULLIF(current_setting('app.current_tenant_id', true), '')"
+                            ")"
+                        )
+                    )
+
+                # Grant DML permissions to non-superuser `agent_app` role if it exists
+                await conn.execute(
+                    text(
+                        """
+                        DO $$
+                        BEGIN
+                            IF EXISTS (SELECT FROM pg_catalog.pg_roles WHERE rolname = 'agent_app') THEN
+                                GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO agent_app;
+                                GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO agent_app;
+                            END IF;
+                        END
+                        $$;
+                        """
+                    )
+                )
             elif conn.dialect.name == "sqlite":
                 # Lightweight additive migrations for existing local SQLite dev databases
                 sqlite_upgrades: list[tuple[str, str, str]] = [
@@ -112,4 +191,7 @@ def configure_db_manager(database_url: str) -> DatabaseManager:
 async def get_db_session() -> AsyncGenerator[AsyncSession, None]:
     manager = get_db_manager()
     async with manager.session_factory() as session:
-        yield session
+        try:
+            yield session
+        finally:
+            await reset_db_tenant_context(session)

@@ -11,6 +11,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from app.api import crm, rag, routing, tasks
 from app.api.dag_widget import DAG_WIDGET_SNIPPET
+from app.api.deps import get_orchestrator
 from app.config import get_settings
 from app.db.session import get_db_manager
 
@@ -30,7 +31,10 @@ async def lifespan(_app: FastAPI):
 
         async with db_manager.session_factory() as session:
             await seed_database(session)
+    # Recover any tasks left stuck in `running` due to a prior server restart/crash
+    await get_orchestrator().recover_interrupted_tasks()
     yield
+    await get_orchestrator().shutdown_background_tasks()
     await db_manager.dispose()
 
 
