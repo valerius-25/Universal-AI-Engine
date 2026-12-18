@@ -95,6 +95,16 @@ def build_preset_steps(task_type: str, goal: str, input_payload: dict[str, Any])
                     "industry": input_payload.get("industry"),
                     "save_to_crm": input_payload.get("save_to_crm", True),
                     "limit": input_payload.get("limit", 5),
+                    **(
+                        {"offline_only": input_payload["offline_only"]}
+                        if "offline_only" in input_payload
+                        else {}
+                    ),
+                    **(
+                        {"allow_fallback_directory": input_payload["allow_fallback_directory"]}
+                        if "allow_fallback_directory" in input_payload
+                        else {}
+                    ),
                 },
             ),
             StepSpec(
@@ -104,7 +114,10 @@ def build_preset_steps(task_type: str, goal: str, input_payload: dict[str, Any])
                 depends_on=["discover_leads"],
                 input_data={
                     "propose_deal": input_payload.get("propose_deal", True),
-                    "create_followup_task": True,
+                    "create_followup_task": input_payload.get("create_followup_task", True),
+                    "offer_description": input_payload.get("offer_description"),
+                    "deal_amount": input_payload.get("deal_amount", 5000.0),
+                    "currency": input_payload.get("currency", "USD"),
                 },
             ),
         ]

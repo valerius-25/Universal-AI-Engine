@@ -47,10 +47,38 @@ CITY_BBOXES: dict[str, tuple[str, tuple[float, float, float, float]]] = {
     "vanadzor": ("Vanadzor", (40.78, 44.44, 40.85, 44.54)),
     "վանաձոր": ("Vanadzor", (40.78, 44.44, 40.85, 44.54)),
     "dilijan": ("Dilijan", (40.72, 44.82, 40.77, 44.90)),
+    "armenia": ("Armenia", (38.84, 43.44, 41.30, 46.63)),
+    "армени": ("Armenia", (38.84, 43.44, 41.30, 46.63)),
+    "հայաստան": ("Armenia", (38.84, 43.44, 41.30, 46.63)),
 }
 
 OSM_CATEGORY_RULES: list[tuple[list[str], str, str, str]] = [
     (["ատամնաբուժ", "ստոմատոլոգ", "стоматолог", "dental", "dentist"], "amenity", "dentist", "Dentistry"),
+    (
+        [
+            "էլեկտր",
+            "շինանյութ",
+            "գործիք",
+            "электр",
+            "узо",
+            "выключател",
+            "розет",
+            "штепсел",
+            "штепцел",
+            "автомат",
+            "строймат",
+            "хозтовар",
+            "инструмент",
+            "electrical",
+            "hardware",
+            "lighting",
+            "doityourself",
+        ],
+        "shop",
+        "electrical|hardware|doityourself|lighting",
+        "Electrical & Hardware",
+    ),
+    (["շինարար", "строител", "стройк", "construction", "contractor"], "office", "construction_company", "Construction"),
     (["դեղատուն", "аптек", "pharmacy"], "amenity", "pharmacy", "Pharmacy"),
     (["կլինիկ", "բժշկ", "клиник", "clinic", "hospital"], "amenity", "clinic", "Medical Clinic"),
     (["ռեստորան", "ресторан", "restaurant"], "amenity", "restaurant", "Restaurant"),
@@ -128,6 +156,50 @@ def _extract_ddg_target_url(raw_href: str) -> str:
         if "uddg" in qs and qs["uddg"]:
             return unquote(qs["uddg"][0])
     return raw_href
+
+
+def _detect_lang(text: str) -> str:
+    if re.search(r"[\u0531-\u0556\u0561-\u0587]", text or ""):
+        return "hy"
+    if re.search(r"[а-яА-ЯёЁ]", text or ""):
+        return "ru"
+    return "en"
+
+
+def _default_zero_leads_guidance(query: str, city: str | None, industry: str | None) -> tuple[str, list[str]]:
+    lang = _detect_lang(f"{query} {city or ''} {industry or ''}")
+    if lang == "hy":
+        return (
+            f"«{query}» հարցումով համապատասխան լիդեր չգտնվեցին (0 արդյունք)։",
+            [
+                "Ընդլայնեք կամ պարզեցրեք որոնման բանալի բառերը հայերենով, ռուսերենով և անգլերենով (օրինակ՝ «շինանյութ», «էլեկտրատեխնիկա», «hardware store»):",
+                "Որոնեք ըստ կոնկրետ քաղաքների (Երևան, Գյումրի, Վանաձոր)՝ ամբողջ երկրի փոխարեն:",
+                "Ստուգեք տեղական բիզնես տեղեկատուները՝ Spyur.am, 2GIS, Google Maps / Google Places API:",
+                "Դիտարկեք պետական գնումների հարթակները (armeps.am), շինարարական տենդերները և Facebook/Instagram բիզնես էջերը:",
+                "Ներմուծեք արդեն ունեցած կոնտակտների ցանկը CRM (POST /crm/leads) և գործարկեք Sales Agent-ը դրանց վրա:",
+            ],
+        )
+    if lang == "ru":
+        return (
+            f"По запросу «{query}» подходящих лидов не найдено (0 результатов).",
+            [
+                "Упростите или расширьте ключевые слова запроса на русском, армянском и английском (например: «стройматериалы», «էլեկտրատեխնիկա», «electrical hardware»).",
+                "Сузьте географию до конкретных городов (Ереван, Гюмри, Ванадзор) — карты часто отдают точнее по городу, чем по всей стране.",
+                "Используйте локальные бизнес-справочники: Spyur.am, 2GIS, Google Maps / Google Places API.",
+                "Проверьте тендерные и B2B-площадки (например, armeps.am для Армении), отраслевые каталоги и бизнес-страницы в Facebook/Instagram.",
+                "Загрузите собственный список контактов/базу в CRM (POST /crm/leads) и запустите Sales Agent для их оценки.",
+            ],
+        )
+    return (
+        f"No matching leads were found for query '{query}' (0 results).",
+        [
+            "Broaden or rephrase keywords in local languages (Armenian, Russian, and English synonyms).",
+            "Search by specific cities (e.g., Yerevan, Gyumri, Vanadzor) instead of a country-wide bounding box.",
+            "Check local business directories such as Spyur.am, 2GIS, or connect Google Places API.",
+            "Explore public procurement portals (e.g., armeps.am), trade directories, and B2B social pages.",
+            "Import an existing prospect list into CRM (POST /crm/leads) and run Sales Agent directly on those leads.",
+        ],
+    )
 
 
 def _parse_json_safely(raw: str) -> dict[str, Any]:
@@ -239,6 +311,29 @@ class CustomerSearchAgent(BaseAgent):
         source_mode = "+".join(sources_used) if sources_used else "no_results"
 
         # Summarize & enrich findings using the config-driven LLM router
+        if discovered:
+            system_prompt = (
+                "You are a B2B lead research analyst fluent in Armenian (հայերեն), Russian, and English. "
+                "Always respond in the same language as the user's query (use clear, natural business Armenian "
+                "when the query is in Armenian), while keeping JSON keys strictly in English. "
+                "Review the discovered companies and return JSON with keys: summary (string), quality_notes (string)."
+            )
+            user_prompt = f"Query: {query}\nDiscovered leads: {json.dumps(discovered, ensure_ascii=False)}"
+        else:
+            system_prompt = (
+                "You are a B2B lead research analyst fluent in Armenian (հայերեն), Russian, and English. "
+                "Always respond in the same language as the user's query (use clear, natural business Armenian "
+                "when the query is in Armenian), while keeping JSON keys strictly in English. "
+                "Zero matching leads were found. Honestly state that NO leads were found — NEVER invent or fabricate "
+                "company names. Return JSON with keys: summary (string explaining 0 leads were found), "
+                "quality_notes (string explaining possible reasons), and alternative_search_suggestions "
+                "(list of 4-5 concrete alternative ways/channels/queries to find these B2B leads)."
+            )
+            user_prompt = (
+                f"Query: {query}\nCity: {city or 'not specified'}\nIndustry: {industry or 'not specified'}\n"
+                f"Offline only: {offline_only}\nDiscovered leads: [] (0 found)"
+            )
+
         llm_resp = await ctx.llm_router.complete(
             session,
             tenant_id=ctx.tenant_id,
@@ -251,19 +346,8 @@ class CustomerSearchAgent(BaseAgent):
             local_model_override=ctx.local_model_override,
             parallel_slot=ctx.parallel_slot,
             messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are a B2B lead research analyst fluent in Armenian (հայերեն), Russian, and English. "
-                        "Always respond in the same language as the user's query (use clear, natural business Armenian "
-                        "when the query is in Armenian), while keeping JSON keys strictly in English. "
-                        "Review the discovered companies and return JSON with keys: summary (string), quality_notes (string)."
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": f"Query: {query}\nDiscovered leads: {json.dumps(discovered, ensure_ascii=False)}",
-                },
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
             ],
         )
         llm_summary = _parse_json_safely(llm_resp.content)
@@ -280,6 +364,17 @@ class CustomerSearchAgent(BaseAgent):
             "provider": llm_resp.provider,
             "model_name": llm_resp.model_name,
         }
+        if not discovered:
+            zero_msg, default_alternatives = _default_zero_leads_guidance(query, city, industry)
+            llm_alts = llm_summary.get("alternative_search_suggestions")
+            alternatives = (
+                [str(item) for item in llm_alts if str(item).strip()]
+                if isinstance(llm_alts, list) and llm_alts
+                else default_alternatives
+            )
+            output["no_leads_found"] = True
+            output["message"] = zero_msg
+            output["alternative_ways_to_find_leads"] = alternatives
 
         if save_to_crm and discovered:
             assert_agent_permission(self.name, "leads:write")
@@ -397,15 +492,18 @@ class CustomerSearchAgent(BaseAgent):
             return []
 
         s, w, n, e = bbox
-        # Query `node[...]` directly for fast sub-second responses on public Overpass mirrors
-        overpass_ql = (
-            f"[out:json][timeout:10];"
-            f"node[{osm_tag_key}={osm_tag_val}]({s},{w},{n},{e});"
-            f"out {limit * 3};"
-        )
+        # Use indexed exact-tag unions (much faster than regex `~` on country-wide bboxes)
+        tag_vals = [v.strip() for v in osm_tag_val.split("|") if v.strip()]
+        if len(tag_vals) == 1:
+            query_body = f"node[{osm_tag_key}={tag_vals[0]}]({s},{w},{n},{e});"
+        else:
+            union_parts = "".join(f"node[{osm_tag_key}={val}]({s},{w},{n},{e});" for val in tag_vals)
+            query_body = f"({union_parts});"
+        fetch_cap = max(limit * 6, 40)
+        overpass_ql = f"[out:json][timeout:10];{query_body}out {fetch_cap};"
 
         data: dict[str, Any] | None = None
-        headers = {"User-Agent": "UniversalAIAgentEngineMVP/0.1"}
+        headers = {"User-Agent": "UniversalAIAgentEngineMVP/0.1", "Accept": "application/json"}
         for endpoint in OVERPASS_ENDPOINTS:
             try:
                 async with httpx.AsyncClient(timeout=timeout) as client:
@@ -484,7 +582,20 @@ class CustomerSearchAgent(BaseAgent):
             )
 
         parsed.sort(key=lambda pair: pair[0], reverse=True)
-        return [item for _, item in parsed[:limit]]
+        deduped: list[dict[str, Any]] = []
+        seen_domains: set[str] = set()
+        generic_hosts = {"openstreetmap.org", "facebook.com", "instagram.com", "fb.com", "t.me"}
+        for _, item in parsed:
+            raw_web = str(item.get("website") or "").strip()
+            host = urlparse(raw_web).netloc.lower().removeprefix("www.") if raw_web.startswith("http") else ""
+            if host and host not in generic_hosts:
+                if host in seen_domains:
+                    continue
+                seen_domains.add(host)
+            deduped.append(item)
+            if len(deduped) >= limit:
+                break
+        return deduped
 
     async def _search_nominatim_osm(
         self,
@@ -498,7 +609,10 @@ class CustomerSearchAgent(BaseAgent):
         """Fast OpenStreetMap Nominatim search fallback when Overpass mirrors are congested."""
         combined_q = f"{query} {city or ''} {industry or ''}".lower()
         resolved_city = city or next((cname for k, (cname, _) in CITY_BBOXES.items() if k in combined_q), "")
-        search_term = industry or next((t_val for kws, _, t_val, _ in OSM_CATEGORY_RULES if any(kw in combined_q for kw in kws)), query)
+        search_term = industry or next(
+            (label if "|" in t_val else t_val for kws, _, t_val, label in OSM_CATEGORY_RULES if any(kw in combined_q for kw in kws)),
+            query,
+        )
         q_str = f"{search_term} {resolved_city}".strip()
         try:
             async with httpx.AsyncClient(timeout=timeout) as client:

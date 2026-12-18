@@ -418,5 +418,54 @@ async def test_customer_search_live_mode_does_not_pad_with_demo_directory(test_e
     assert "fallback_directory" not in out["sources_used"]
 
 
+@pytest.mark.asyncio
+async def test_lead_to_deal_pipeline_sales_does_not_pull_unrelated_crm_leads_when_search_empty(test_env):
+    """If upstream customer_search finds 0 leads (e.g. electrical goods offline), Sales must NOT grab Dental CRM leads."""
+    client = test_env["client"]
+    headers = test_env["acme_headers"]
+
+    resp = await client.post(
+        "/tasks",
+        headers=headers,
+        json={
+            "title": "Armenia electrical goods B2B lead-to-deal",
+            "goal": "Найти магазины электротоваров и электромонтажные компании в Армении для оптовых поставок розеток, выключателей, автоматов и УЗО",
+            "task_type": "lead_to_deal_pipeline",
+            "input_payload": {
+                "query": "магазины электротоваров автоматы УЗО выключатели в Армении",
+                "city": "Armenia",
+                "industry": "Electrical & Hardware",
+                "offer_description": "Оптовые поставки электротоваров: розетки, выключатели, автоматы, УЗО, электромонтажный инструмент",
+                "limit": 5,
+                "save_to_crm": False,
+                "propose_deal": True,
+                "offline_only": True,
+            },
+        },
+    )
+    assert resp.status_code == 201
+    task = resp.json()
+    assert task["status"] == "completed"
+    steps = {s["step_key"]: s["output_data"] for s in task["steps"]}
+    discover_out = steps["discover_leads"]
+    sales_out = steps["qualify_and_propose_deal"]
+
+    assert discover_out["leads_found"] == 0
+    assert discover_out["no_leads_found"] is True
+    assert "не найдено" in discover_out["message"].lower()
+    assert len(discover_out["alternative_ways_to_find_leads"]) >= 3
+
+    assert sales_out["scored_leads"] == []
+    assert sales_out["top_lead"] is None
+    assert sales_out["no_leads_found"] is True
+    assert "не найдены" in sales_out["message"].lower()
+    assert len(sales_out["alternative_ways_to_find_leads"]) >= 3
+    assert sales_out["analysis"]["lead_evaluations"] == []
+    assert sales_out["analysis"]["proposed_deal_stage"] is None
+    assert sales_out["analysis"]["proposed_probability"] == 0
+    assert "proposed_deal" not in sales_out
+
+
+
 
 

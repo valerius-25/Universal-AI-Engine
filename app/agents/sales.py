@@ -22,6 +22,44 @@ from app.security.audit import record_audit_log
 from app.security.rbac import assert_agent_permission
 
 
+def _detect_lang(text: str) -> str:
+    if re.search(r"[\u0531-\u0556\u0561-\u0587]", text or ""):
+        return "hy"
+    if re.search(r"[а-яА-ЯёЁ]", text or ""):
+        return "ru"
+    return "en"
+
+
+def _default_sales_zero_leads_guidance(goal: str) -> tuple[str, list[str]]:
+    lang = _detect_lang(goal)
+    if lang == "hy":
+        return (
+            "Գնահատման համար համապատասխան լիդեր չեն գտնվել (0 լիդ) — գործարք չի առաջարկվել։",
+            [
+                "Փոխեք կամ ընդլայնեք որոնման հարցումը (հայերեն, ռուսերեն, անգլերեն հոմանիշներով) և կրկին գործարկեք Customer Search Agent-ը:",
+                "Որոնեք կոնկրետ քաղաքներով (Երևան, Գյումրի, Վանաձոր) կամ ստուգեք Spyur.am / 2GIS / Google Maps հարթակները:",
+                "Ավելացրեք ձեռքով հավաքված կոնտակտները CRM-ում (POST /crm/leads) և գործարկեք Sales Agent-ը դրանց որակավորման համար:",
+            ],
+        )
+    if lang == "ru":
+        return (
+            "Подходящие лиды для оценки не найдены (0 лидов) — сделка не предложена.",
+            [
+                "Упростите или расширьте поисковый запрос (синонимы на русском, армянском и английском) и повторите поиск.",
+                "Попробуйте поиск по конкретным городам (Ереван, Гюмри, Ванадзор) или используйте внешние каталоги: Spyur.am, 2GIS, Google Maps / Places API.",
+                "Проверьте тендерные площадки (armeps.am), профильные каталоги и бизнес-аккаунты в соцсетях, либо загрузите базу контактов в CRM (POST /crm/leads).",
+            ],
+        )
+    return (
+        "No leads were found for sales qualification (0 leads) — no deal was proposed.",
+        [
+            "Broaden or rephrase the search query using local language synonyms and re-run lead discovery.",
+            "Search specific cities or consult local directories (Spyur.am, 2GIS, Google Places API).",
+            "Import an existing B2B contact list via POST /crm/leads and run Sales Agent directly on those records.",
+        ],
+    )
+
+
 def _parse_json_safely(raw: str) -> dict[str, Any]:
     text = (raw or "").strip()
     if text.startswith("```"):
@@ -89,8 +127,10 @@ class SalesAgent(BaseAgent):
 
         # Collect candidate leads from upstream DAG steps OR tenant CRM database
         candidate_leads: list[dict[str, Any]] = []
+        has_upstream_lead_search = False
         for upstream_output in ctx.upstream_outputs.values():
             if isinstance(upstream_output, dict) and isinstance(upstream_output.get("leads"), list):
+                has_upstream_lead_search = True
                 candidate_leads.extend(upstream_output["leads"])
 
         lead_id = ctx.input_data.get("lead_id") or ctx.task_input.get("lead_id")
@@ -103,7 +143,7 @@ class SalesAgent(BaseAgent):
             ).scalar_one_or_none()
             if row:
                 db_leads.append(row)
-        elif not candidate_leads:
+        elif not candidate_leads and not has_upstream_lead_search:
             stmt = (
                 select(Lead)
                 .where(Lead.tenant_id == ctx.tenant_id)
@@ -138,16 +178,22 @@ class SalesAgent(BaseAgent):
             )
 
         for item in candidate_leads:
+            item_score = score_lead_dict(item)
             scored_leads.append(
                 {
                     "lead_id": item.get("lead_id"),
                     "company_name": item.get("company_name", "Unknown Prospect"),
                     "industry": item.get("industry"),
+                    "city": item.get("city"),
+                    "address": item.get("address"),
                     "email": item.get("email"),
                     "phone": item.get("phone"),
                     "website": item.get("website"),
-                    "score": score_lead_dict(item),
-                    "status": "qualified" if score_lead_dict(item) >= 70 else "new",
+                    "source": item.get("source"),
+                    "already_in_crm": bool(item.get("already_in_crm", False)),
+                    "snippet": item.get("snippet"),
+                    "score": item_score,
+                    "status": "qualified" if item_score >= 70 else "new",
                 }
             )
 
@@ -183,6 +229,41 @@ class SalesAgent(BaseAgent):
             ],
         }
 
+        offer_description = ctx.input_data.get("offer_description") or ctx.task_input.get("offer_description")
+
+        if scored_leads:
+            sales_system_prompt = (
+                "You are a B2B Sales Strategist fluent in Armenian (հայերեն), Russian, and English. "
+                "Always write all text values in the same language as the user's goal (use clear, natural "
+                "business Armenian when the goal is in Armenian), while keeping JSON keys strictly in English. "
+                "Evaluate each discovered lead for B2B deal fit against the user's goal/offer (mark irrelevant "
+                "leads as not_fit), analyze customer/sales history, and return JSON with keys: "
+                "summary, lead_evaluations (list of {company_name, fit_verdict ('high'|'medium'|'low'|'not_fit'), "
+                "fit_reason}), recommended_next_step, proposed_deal_stage, proposed_probability (0-100), risk_factors (list)."
+            )
+            sales_user_prompt = (
+                f"Goal: {ctx.goal}\n"
+                + (f"Product/Offer: {offer_description}\n" if offer_description else "")
+                + f"Scored Leads: {json.dumps(scored_leads[:10], ensure_ascii=False)}\n"
+                + f"CRM History: {json.dumps(history_context, ensure_ascii=False)}"
+            )
+        else:
+            sales_system_prompt = (
+                "You are a B2B Sales Strategist fluent in Armenian (հայերեն), Russian, and English. "
+                "Always write all text values in the same language as the user's goal (use clear, natural "
+                "business Armenian when the goal is in Armenian), while keeping JSON keys strictly in English. "
+                "Zero leads were found to evaluate. Honestly state that NO leads were found and do NOT invent "
+                "companies or deals. Return JSON with keys: summary (honest statement that 0 leads were found), "
+                "lead_evaluations (empty list []), recommended_next_step, alternative_lead_sources (list of 4-5 "
+                "practical ways to find leads for this offer), proposed_deal_stage (null), proposed_probability (0), "
+                "risk_factors (list)."
+            )
+            sales_user_prompt = (
+                f"Goal: {ctx.goal}\n"
+                + (f"Product/Offer: {offer_description}\n" if offer_description else "")
+                + "Scored Leads: [] (0 leads found in search step)"
+            )
+
         llm_resp = await ctx.llm_router.complete(
             session,
             tenant_id=ctx.tenant_id,
@@ -195,27 +276,15 @@ class SalesAgent(BaseAgent):
             local_model_override=ctx.local_model_override,
             parallel_slot=ctx.parallel_slot,
             messages=[
-                {
-                    "role": "system",
-                    "content": (
-                        "You are a B2B Sales Strategist fluent in Armenian (հայերեն), Russian, and English. "
-                        "Always write all text values in the same language as the user's goal (use clear, natural "
-                        "business Armenian when the goal is in Armenian), while keeping JSON keys strictly in English. "
-                        "Analyze scored leads and customer/sales history, then return JSON with keys: "
-                        "summary, recommended_next_step, proposed_deal_stage, proposed_probability (0-100), risk_factors (list)."
-                    ),
-                },
-                {
-                    "role": "user",
-                    "content": (
-                        f"Goal: {ctx.goal}\n"
-                        f"Scored Leads: {json.dumps(scored_leads[:5], ensure_ascii=False)}\n"
-                        f"CRM History: {json.dumps(history_context, ensure_ascii=False)}"
-                    ),
-                },
+                {"role": "system", "content": sales_system_prompt},
+                {"role": "user", "content": sales_user_prompt},
             ],
         )
         analysis = _parse_json_safely(llm_resp.content)
+        if not scored_leads:
+            analysis["lead_evaluations"] = []
+            analysis["proposed_deal_stage"] = None
+            analysis["proposed_probability"] = 0
 
         # Optionally create a follow-up CRM task immediately (idempotent on retries/failovers)
         created_crm_task_id: str | None = None
@@ -259,6 +328,16 @@ class SalesAgent(BaseAgent):
             "provider": llm_resp.provider,
             "model_name": llm_resp.model_name,
         }
+        if not scored_leads:
+            zero_msg, default_alts = _default_sales_zero_leads_guidance(ctx.goal)
+            llm_alts = analysis.get("alternative_lead_sources")
+            output["no_leads_found"] = True
+            output["message"] = zero_msg
+            output["alternative_ways_to_find_leads"] = (
+                [str(item) for item in llm_alts if str(item).strip()]
+                if isinstance(llm_alts, list) and llm_alts
+                else default_alts
+            )
 
         # Creating or modifying a Deal is a high-impact action -> Human-in-the-loop confirmation!
         propose_deal = bool(ctx.input_data.get("propose_deal", False))
