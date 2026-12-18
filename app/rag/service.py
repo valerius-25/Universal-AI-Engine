@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import math
 from typing import Any
 
 from sqlalchemy import select
@@ -200,7 +201,11 @@ class RAGService:
                     source=source,
                     chunk_index=chunk.chunk_index,
                     content=chunk.content,
-                    score=max(0.0, 1.0 - float(distance)),
+                    score=(
+                        0.0
+                        if distance is None or math.isnan(float(distance))
+                        else max(0.0, 1.0 - float(distance))
+                    ),
                 )
                 for chunk, title, source, distance in rows
             ]

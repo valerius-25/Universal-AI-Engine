@@ -1,16 +1,27 @@
-"""Multi-tenant authentication & RBAC FastAPI dependencies."""
+"""Multi-tenant authentication & RBAC FastAPI dependencies with OpenAPI Authorize button support."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from fastapi import Depends, Header, HTTPException, Request, status
+from fastapi import Depends, HTTPException, Request, Security, status
+from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.db.models import Tenant, User
 from app.db.session import get_db_session, set_db_tenant_context
 from app.security.rbac import has_user_permission
+
+api_key_header_scheme = APIKeyHeader(
+    name="X-API-Key",
+    auto_error=False,
+    description="Tenant user API key (e.g. `acme-admin-key`, `acme-manager-key`, `acme-viewer-key`, `nordic-admin-key`).",
+)
+bearer_scheme = HTTPBearer(
+    auto_error=False,
+    description="Optional Bearer token alternative (pass the same API key).",
+)
 
 
 @dataclass
@@ -25,13 +36,13 @@ class AuthContext:
 
 async def get_auth_context(
     request: Request,
-    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
-    authorization: str | None = Header(default=None, alias="Authorization"),
+    x_api_key: str | None = Security(api_key_header_scheme),
+    bearer: HTTPAuthorizationCredentials | None = Security(bearer_scheme),
     session: AsyncSession = Depends(get_db_session),
 ) -> AuthContext:
     api_key = x_api_key
-    if not api_key and authorization and authorization.lower().startswith("bearer "):
-        api_key = authorization.split(" ", 1)[1].strip()
+    if not api_key and bearer and bearer.credentials:
+        api_key = bearer.credentials.strip()
 
     if not api_key:
         raise HTTPException(

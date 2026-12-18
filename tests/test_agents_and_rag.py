@@ -294,3 +294,129 @@ def test_overpass_osm_parser_prioritizes_contacts_and_handles_20_clinics():
     assert parsed[0]["source"].startswith("openstreetmap_overpass:")
 
 
+def test_pgvector_embedding_vector_compiles_cosine_distance_for_postgresql():
+    """Regression test: EmbeddingVector TypeDecorator must expose pgvector `<=>` cosine_distance on PostgreSQL."""
+    from sqlalchemy import select
+    from sqlalchemy.dialects import postgresql
+
+    from app.db.models import DocumentChunk
+
+    vec = [0.01] * 384
+    stmt = select(DocumentChunk.id, DocumentChunk.embedding.cosine_distance(vec).label("distance"))
+    compiled = str(stmt.compile(dialect=postgresql.dialect()))
+    assert "<=>" in compiled
+
+
+def test_fallback_discover_never_returns_mismatched_industry_or_overwrites_metadata():
+    """Regression test: city-only match (Yerevan + Construction) must NOT return dental clinics or relabel them."""
+    from app.agents.customer_search import CustomerSearchAgent
+
+    agent = CustomerSearchAgent()
+
+    # 1. City matches (Yerevan), industry does NOT (Construction) -> must return empty list
+    construction_explicit = agent._fallback_discover(
+        query="строительные компании в Ереване",
+        city="Yerevan",
+        industry="Construction",
+        limit=5,
+    )
+    assert construction_explicit == []
+
+    # 2. Same without explicit industry parameter -> city alone must NOT match dental clinics
+    construction_query_only = agent._fallback_discover(
+        query="строительные компании в Ереване",
+        city="Yerevan",
+        industry=None,
+        limit=5,
+    )
+    assert construction_query_only == []
+
+    # 3. Industry matches (Dentistry), city does NOT (Berlin) -> must return empty list
+    wrong_city = agent._fallback_discover(
+        query="dental clinics",
+        city="Berlin",
+        industry="Dentistry",
+        limit=5,
+    )
+    assert wrong_city == []
+
+    # 4. Valid match preserves real entry metadata (does NOT overwrite industry/city with caller text)
+    valid = agent._fallback_discover(
+        query="стоматологии в Ереване",
+        city="Ереван",
+        industry="Dental Clinics",
+        limit=5,
+    )
+    assert len(valid) == 3
+    assert all(item["industry"] == "Dentistry" for item in valid)
+    assert all(item["city"] == "Yerevan" for item in valid)
+
+
+@pytest.mark.asyncio
+async def test_customer_search_live_mode_does_not_pad_with_demo_directory(test_env, monkeypatch):
+    """Regression test: when live search returns fewer items than limit, do NOT pad with demo dental entries."""
+    from app.agents.customer_search import CustomerSearchAgent
+    from app.config import Settings
+
+    client = test_env["client"]
+    headers = test_env["acme_headers"]
+
+    # Simulate live web search enabled where OSM returns nothing and DuckDuckGo returns 1 real construction company
+    live_settings = Settings(_env_file=None, enable_live_web_search=True, allow_mock_fallback=False)
+    monkeypatch.setattr("app.agents.customer_search.get_settings", lambda: live_settings)
+
+    async def fake_overpass(self, **kwargs):
+        return []
+
+    async def fake_nominatim(self, **kwargs):
+        return []
+
+    async def fake_ddg(self, **kwargs):
+        return [
+            {
+                "company_name": "Yerevan Build Group",
+                "industry": "Construction",
+                "city": "Yerevan",
+                "email": "info@yerevanbuild.am",
+                "phone": "+374 10 111-222",
+                "website": "https://yerevanbuild.am",
+                "source": "duckduckgo_html",
+                "snippet": "Commercial construction in Yerevan",
+            }
+        ]
+
+    monkeypatch.setattr(CustomerSearchAgent, "_search_overpass_osm", fake_overpass)
+    monkeypatch.setattr(CustomerSearchAgent, "_search_nominatim_osm", fake_nominatim)
+    monkeypatch.setattr(CustomerSearchAgent, "_search_duckduckgo", fake_ddg)
+
+    resp = await client.post(
+        "/tasks",
+        headers=headers,
+        json={
+            "title": "Find construction firms in Yerevan",
+            "goal": "Найти строительные компании в Ереване",
+            "steps": [
+                {
+                    "step_key": "search_construction",
+                    "agent_name": "customer_search",
+                    "input_data": {
+                        "query": "строительные компании в Ереване",
+                        "city": "Yerevan",
+                        "industry": "Construction",
+                        "limit": 5,
+                        "offline_only": False,
+                    },
+                }
+            ],
+        },
+    )
+    assert resp.status_code == 201
+    out = resp.json()["steps"][0]["output_data"]
+    assert out["leads_found"] == 1
+    assert [l["company_name"] for l in out["leads"]] == ["Yerevan Build Group"]
+    assert out["leads"][0]["industry"] == "Construction"
+    assert "fallback_directory" not in out["sources_used"]
+
+
+
+

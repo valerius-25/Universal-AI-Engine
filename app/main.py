@@ -157,6 +157,7 @@ def create_app() -> FastAPI:
         html = get_swagger_ui_html(
             openapi_url=app.openapi_url or "/openapi.json",
             title=f"{settings.app_name} — Swagger UI",
+            swagger_ui_parameters={"persistAuthorization": True},
         )
         body = (
             html.body.decode("utf-8")

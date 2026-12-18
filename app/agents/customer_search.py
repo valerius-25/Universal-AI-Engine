@@ -60,7 +60,7 @@ OSM_CATEGORY_RULES: list[tuple[list[str], str, str, str]] = [
     (["բանկ", "банк", "bank"], "amenity", "bank", "Banking"),
 ]
 
-# Curated fallback discovery catalog for offline/CI environments & rapid MVP demos
+# Curated fallback discovery catalog for offline/CI environments & explicit demo mode
 FALLBACK_DIRECTORY: list[dict[str, Any]] = [
     {
         "company_name": "Ararat Smile Dental Clinic",
@@ -70,7 +70,8 @@ FALLBACK_DIRECTORY: list[dict[str, Any]] = [
         "phone": "+374 10 521-400",
         "website": "https://araratsmile.am",
         "source": "fallback_directory:yerevan_dental",
-        "keywords": ["стоматолог", "dental", "ереван", "yerevan", "clinic", "клиник", "ատամնաբուժ", "ստոմատոլոգ", "երևան", "կլինիկ"],
+        "industry_keywords": ["стоматолог", "dental", "dentist", "clinic", "клиник", "ատամնաբուժ", "ստոմատոլոգ", "կլինիկ"],
+        "city_keywords": ["yerevan", "ереван", "երևան"],
     },
     {
         "company_name": "Kentron Dental Studio",
@@ -80,7 +81,8 @@ FALLBACK_DIRECTORY: list[dict[str, Any]] = [
         "phone": "+374 11 445-210",
         "website": "https://kentrondental.am",
         "source": "fallback_directory:yerevan_dental",
-        "keywords": ["стоматолог", "dental", "ереван", "yerevan", "clinic", "клиник", "ատամնաբուժ", "ստոմատոլոգ", "երևան", "կլինիկ"],
+        "industry_keywords": ["стоматолог", "dental", "dentist", "clinic", "клиник", "ատամնաբուժ", "ստոմատոլոգ", "կլինիկ"],
+        "city_keywords": ["yerevan", "ереван", "երևան"],
     },
     {
         "company_name": "Cascade Implant & Ortho Center",
@@ -90,7 +92,8 @@ FALLBACK_DIRECTORY: list[dict[str, Any]] = [
         "phone": "+374 91 334-890",
         "website": "https://cascadeortho.am",
         "source": "fallback_directory:yerevan_dental",
-        "keywords": ["стоматолог", "dental", "ереван", "yerevan", "implant", "ortho"],
+        "industry_keywords": ["стоматолог", "dental", "dentist", "implant", "ortho", "ատամնաբուժ", "ստոմատոլոգ"],
+        "city_keywords": ["yerevan", "ереван", "երևան"],
     },
     {
         "company_name": "Nordic Cloud Logistics AB",
@@ -100,7 +103,8 @@ FALLBACK_DIRECTORY: list[dict[str, Any]] = [
         "phone": "+46 8 501 223 10",
         "website": "https://nordiccloudlogistics.se",
         "source": "fallback_directory:b2b_europe",
-        "keywords": ["logistics", "логистик", "saas", "b2b", "stockholm", "nordic", "cloud"],
+        "industry_keywords": ["logistics", "логистик", "supply chain", "saas", "b2b", "cloud"],
+        "city_keywords": ["stockholm", "nordic", "sweden", "стокгольм"],
     },
     {
         "company_name": "Baltic FinOps Systems",
@@ -110,7 +114,8 @@ FALLBACK_DIRECTORY: list[dict[str, Any]] = [
         "phone": "+372 600 8842",
         "website": "https://balticfinops.ee",
         "source": "fallback_directory:b2b_europe",
-        "keywords": ["saas", "fintech", "b2b", "finops", "software", "cloud"],
+        "industry_keywords": ["saas", "fintech", "b2b", "finops", "software", "cloud"],
+        "city_keywords": ["tallinn", "baltic", "estonia", "таллин"],
     },
 ]
 
@@ -153,6 +158,10 @@ class CustomerSearchAgent(BaseAgent):
         limit = max(1, min(int(ctx.input_data.get("limit", 5)), 30))
         save_to_crm = bool(ctx.input_data.get("save_to_crm", False))
         offline_only = bool(ctx.input_data.get("offline_only", False))
+        default_allow_fallback = offline_only or not settings.enable_live_web_search
+        allow_fallback_directory = bool(
+            ctx.input_data.get("allow_fallback_directory", default_allow_fallback)
+        )
 
         discovered: list[dict[str, Any]] = []
         sources_used: list[str] = []
@@ -201,8 +210,8 @@ class CustomerSearchAgent(BaseAgent):
                 if added_web:
                     sources_used.append("duckduckgo_live_and_site_parser")
 
-        # Fill remaining slots with curated fallback directory
-        if len(discovered) < limit:
+        # Curated fallback directory: only in offline/explicit-fallback mode, strictly matched by industry & city
+        if allow_fallback_directory and len(discovered) < limit:
             fallback_leads = self._fallback_discover(query=query, city=city, industry=industry, limit=limit)
             seen_names = {item["company_name"].lower() for item in discovered}
             added_fallback = False
@@ -227,7 +236,7 @@ class CustomerSearchAgent(BaseAgent):
         if crm_matches:
             sources_used.append("tenant_crm")
 
-        source_mode = "+".join(sources_used) if sources_used else "fallback_directory"
+        source_mode = "+".join(sources_used) if sources_used else "no_results"
 
         # Summarize & enrich findings using the config-driven LLM router
         llm_resp = await ctx.llm_router.complete(
@@ -680,6 +689,56 @@ class CustomerSearchAgent(BaseAgent):
                 )
         return matches, existing_names
 
+    @staticmethod
+    def _matches_industry(entry: dict[str, Any], *, query: str, industry: str | None) -> int:
+        """Return a positive score only when the entry genuinely matches the requested industry/domain."""
+        entry_industry_lower = entry["industry"].lower()
+        industry_kws: list[str] = entry["industry_keywords"]
+
+        if industry and industry.strip():
+            req = industry.strip().lower()
+            if req in entry_industry_lower or entry_industry_lower in req:
+                return 3
+            kw_hits = sum(
+                1
+                for kw in industry_kws
+                if kw in req or (len(req) >= 4 and req in kw)
+            )
+            return kw_hits + 1 if kw_hits > 0 else 0
+
+        q_lower = (query or "").lower()
+        kw_hits = sum(1 for kw in industry_kws if kw in q_lower)
+        if kw_hits > 0:
+            return kw_hits
+        industry_words = re.findall(r"[a-zA-Z]{4,}", entry_industry_lower)
+        return sum(1 for w in industry_words if w in q_lower)
+
+    @staticmethod
+    def _matches_city(entry: dict[str, Any], *, query: str, city: str | None) -> bool:
+        """If a city is requested (explicitly or mentioned in query), require the entry's city to match."""
+        entry_city_lower = entry["city"].lower()
+        city_kws: list[str] = entry["city_keywords"]
+
+        if city and city.strip():
+            req_city = city.strip().lower()
+            return (
+                req_city == entry_city_lower
+                or any(kw in req_city or (len(req_city) >= 4 and req_city in kw) for kw in city_kws)
+            )
+
+        q_lower = (query or "").lower()
+        mentioned_cities: set[str] = set()
+        for key, (cname, _) in CITY_BBOXES.items():
+            if key in q_lower:
+                mentioned_cities.add(cname.lower())
+        for item in FALLBACK_DIRECTORY:
+            if any(ck in q_lower for ck in item["city_keywords"]):
+                mentioned_cities.add(item["city"].lower())
+
+        if mentioned_cities:
+            return entry_city_lower in mentioned_cities
+        return True
+
     def _fallback_discover(
         self,
         *,
@@ -688,22 +747,24 @@ class CustomerSearchAgent(BaseAgent):
         industry: str | None,
         limit: int,
     ) -> list[dict[str, Any]]:
-        q_lower = f"{query} {city or ''} {industry or ''}".lower()
+        """Return only fallback entries that genuinely match BOTH industry and city; never overwrite real metadata."""
         scored: list[tuple[int, dict[str, Any]]] = []
         for entry in FALLBACK_DIRECTORY:
-            score = sum(1 for kw in entry["keywords"] if kw in q_lower)
-            scored.append((score, entry))
-        scored.sort(key=lambda pair: pair[0], reverse=True)
+            industry_score = self._matches_industry(entry, query=query, industry=industry)
+            if industry_score <= 0:
+                continue
+            if not self._matches_city(entry, query=query, city=city):
+                continue
+            scored.append((industry_score, entry))
 
-        selected = [e for score, e in scored if score > 0][:limit]
-        if not selected:
-            selected = [e for _, e in scored[:limit]]
+        scored.sort(key=lambda pair: pair[0], reverse=True)
+        selected = [e for _, e in scored[:limit]]
 
         return [
             {
                 "company_name": e["company_name"],
-                "industry": industry or e["industry"],
-                "city": city or e["city"],
+                "industry": e["industry"],
+                "city": e["city"],
                 "email": e["email"],
                 "phone": e["phone"],
                 "website": e["website"],
