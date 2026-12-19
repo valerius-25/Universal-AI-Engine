@@ -9,8 +9,9 @@ from fastapi import FastAPI
 from fastapi.openapi.docs import get_swagger_ui_html
 from fastapi.responses import HTMLResponse, RedirectResponse
 
-from app.api import crm, rag, routing, tasks
+from app.api import crm, rag, routing, tasks, tenants
 from app.api.dag_widget import DAG_WIDGET_SNIPPET
+from app.api.tenant_widget import TENANT_WIDGET_SNIPPET
 from app.api.deps import get_orchestrator
 from app.config import get_settings
 from app.db.session import get_db_manager
@@ -161,8 +162,9 @@ def create_app() -> FastAPI:
         )
         body = (
             html.body.decode("utf-8")
+            .replace("const ui = SwaggerUIBundle(", "window.ui = SwaggerUIBundle(")
             .replace("</head>", f"{SWAGGER_DARK_CSS}\n</head>")
-            .replace("</body>", f"{DAG_WIDGET_SNIPPET}\n</body>")
+            .replace("</body>", f"{TENANT_WIDGET_SNIPPET}\n{DAG_WIDGET_SNIPPET}\n</body>")
         )
         return HTMLResponse(content=body)
 
@@ -174,6 +176,7 @@ def create_app() -> FastAPI:
             "default_ollama_model": settings.ollama_default_model,
         }
 
+    app.include_router(tenants.router)
     app.include_router(tasks.router)
     app.include_router(routing.router)
     app.include_router(rag.router)

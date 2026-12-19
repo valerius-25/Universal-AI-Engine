@@ -22,6 +22,7 @@ USER_ROLE_PERMISSIONS: dict[str, set[str]] = {
         "routing:write",
         "routing:force_local",
         "audit:read",
+        "tenants:manage",
     },
     "manager": {
         "crm:read",

@@ -257,3 +257,81 @@ async def test_postgres_rls_enforced_without_where_clause_and_pgvector_native_ty
         assert "Avan Modern Dentistry" not in nordic_rows
 
 
+@pytest.mark.asyncio
+async def test_tenant_provisioning_api_and_complete_isolation(test_env):
+    """Self-service POST /tenants works without another company's API key and provisions an isolated tenant."""
+    client = test_env["client"]
+
+    # 1. Self-service registration WITHOUT any X-API-Key header -> 201 Created
+    created = await client.post(
+        "/tenants",
+        json={
+            "name": "Electro Armenia LLC",
+            "slug": "electro-armenia",
+            "admin_email": "admin@electro-armenia.am",
+            "admin_full_name": "Valerius Admin",
+            "create_manager_user": True,
+            "settings_json": {"industry": "Electrical & Hardware", "country": "Armenia"},
+        },
+    )
+    assert created.status_code == 201
+    body = created.json()
+    assert body["slug"] == "electro-armenia"
+    assert len(body["users"]) == 2
+    new_admin_key = body["users"][0]["api_key"]
+    new_mgr_key = body["users"][1]["api_key"]
+    assert new_admin_key.startswith("electro-armenia-adm-")
+    assert new_mgr_key.startswith("electro-armenia-mgr-")
+
+    # 2. Duplicate slug -> 409 Conflict
+    dup = await client.post(
+        "/tenants",
+        json={
+            "name": "Electro Armenia Duplicate",
+            "slug": "electro-armenia",
+            "admin_email": "other@electro-armenia.am",
+        },
+    )
+    assert dup.status_code == 409
+
+    # 3. New tenant's API key works immediately & sees completely empty, isolated CRM
+    electro_headers = {"X-API-Key": new_admin_key}
+    me = await client.get("/tenants/me", headers=electro_headers)
+    assert me.status_code == 200
+    assert me.json()["slug"] == "electro-armenia"
+    assert me.json()["current_user"]["role"] == "admin"
+
+    leads = await client.get("/crm/leads", headers=electro_headers)
+    assert leads.status_code == 200
+    assert leads.json() == []  # zero Acme Dental or Nordic SaaS leads!
+
+    # 4. New tenant admin can create additional users inside its own tenant, while manager cannot (403)
+    mgr_denied = await client.post(
+        "/tenants/me/users",
+        headers={"X-API-Key": new_mgr_key},
+        json={"email": "v@electro.am", "full_name": "Viewer", "role": "viewer"},
+    )
+    assert mgr_denied.status_code == 403
+
+    new_viewer = await client.post(
+        "/tenants/me/users",
+        headers=electro_headers,
+        json={"email": "viewer@electro-armenia.am", "full_name": "Electro Viewer", "role": "viewer"},
+    )
+    assert new_viewer.status_code == 201
+    assert new_viewer.json()["role"] == "viewer"
+
+    users_list = await client.get("/tenants/me/users", headers=electro_headers)
+    assert users_list.status_code == 200
+    assert len(users_list.json()) == 3
+    # Keys must be masked in list endpoint
+    assert all("..." in u["api_key_masked"] for u in users_list.json())
+
+    # 5. Swagger /docs exposes the Create Company button + window.ui auto-authorization hook
+    docs = await client.get("/docs")
+    assert docs.status_code == 200
+    assert "Create Company" in docs.text
+    assert "window.ui = SwaggerUIBundle(" in docs.text
+
+
+
