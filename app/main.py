@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import logging
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.openapi.docs import get_swagger_ui_html
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse
 
 from app.api import crm, rag, routing, tasks, tenants
 from app.api.dag_widget import DAG_WIDGET_SNIPPET
@@ -149,9 +150,12 @@ def create_app() -> FastAPI:
         docs_url=None,
     )
 
+    frontend_index = Path(__file__).resolve().parent / "frontend" / "index.html"
+
     @app.get("/", include_in_schema=False)
-    async def root_redirect() -> RedirectResponse:
-        return RedirectResponse(url="/docs")
+    @app.get("/ui", include_in_schema=False)
+    async def serve_frontend_ui() -> FileResponse:
+        return FileResponse(frontend_index, media_type="text/html; charset=utf-8")
 
     @app.get("/docs", include_in_schema=False)
     async def custom_dark_swagger_ui() -> HTMLResponse:

@@ -1,0 +1,1653 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Universal AI Agent Engine</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --sidebar: #0e1118;
+      --card: #12161f;
+      --card-2: #161b26;
+      --border: #252c3b;
+      --border-soft: #1d2330;
+      --fg: #e6edf3;
+      --muted: #8b949e;
+      --primary: #2f81f7;
+      --primary-hover: #388bfd;
+      --primary-fg: #ffffff;
+      --accent: #1d2636;
+      --link: #58a6ff;
+      --success: #3fb950;
+      --success-bg: rgba(63, 185, 80, 0.12);
+      --warning: #f0b429;
+      --warning-bg: rgba(240, 180, 41, 0.12);
+      --error: #f85149;
+      --error-bg: rgba(248, 81, 73, 0.12);
+      --local: #bc8cff;
+      --local-bg: rgba(188, 140, 255, 0.12);
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--bg);
+      color: var(--fg);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: var(--link); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    button, input, textarea, select { font-family: inherit; }
+
+    .layout { display: flex; min-height: 100vh; }
+    .sidebar {
+      width: 272px;
+      flex-shrink: 0;
+      background: var(--sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+    }
+    .sidebar-section { padding: 16px; border-bottom: 1px solid var(--border); }
+    .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
+    .brand-logo {
+      width: 34px; height: 34px; border-radius: 9px;
+      background: linear-gradient(135deg, #2f81f7 0%, #8957e5 100%);
+      color: #fff; font-weight: 800; font-size: 14px;
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .brand-title { font-weight: 700; font-size: 14px; }
+    .brand-sub { font-size: 12px; color: var(--muted); }
+
+    .field-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 500; }
+    .input, .select, .textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--fg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 13px;
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .input:focus, .select:focus, .textarea:focus { border-color: var(--primary); }
+    .textarea { resize: vertical; line-height: 1.5; min-height: 104px; }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 8px 13px; border-radius: 8px; font-size: 13px; font-weight: 600;
+      border: 1px solid var(--border); background: var(--card-2); color: var(--fg);
+      cursor: pointer; transition: background 0.15s, border-color 0.15s, opacity 0.15s;
+    }
+    .btn:hover:not(:disabled) { background: var(--accent); border-color: #364156; }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
+    .btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
+    .btn-success { background: #238636; border-color: #2ea043; color: #fff; }
+    .btn-success:hover:not(:disabled) { background: #2ea043; }
+    .btn-danger { background: var(--error-bg); border-color: var(--error); color: #ff7b72; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .btn-block { width: 100%; }
+
+    .company-actions { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 8px; }
+
+    .nav { padding: 10px; display: flex; flex-direction: column; gap: 4px; }
+    .nav-btn {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid transparent;
+      background: transparent; color: var(--muted); font-size: 13px; font-weight: 500;
+      cursor: pointer; text-align: left; transition: background 0.15s, color 0.15s;
+    }
+    .nav-btn:hover { background: var(--card); color: var(--fg); }
+    .nav-btn.active { background: var(--accent); color: var(--fg); font-weight: 600; border-color: #2b3850; }
+    .nav-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .badge {
+      display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+      font-size: 12px; font-weight: 600; background: var(--accent); color: var(--fg);
+    }
+    .badge-warn { background: var(--warning); color: #0b0d12; font-weight: 700; }
+    .badge-ok { background: var(--success-bg); color: var(--success); border: 1px solid rgba(63,185,80,0.35); }
+    .badge-err { background: var(--error-bg); color: #ff7b72; border: 1px solid rgba(248,81,73,0.35); }
+    .badge-local { background: var(--local-bg); color: var(--local); border: 1px solid rgba(188,140,255,0.35); }
+    .badge-info { background: rgba(47,129,247,0.14); color: var(--link); border: 1px solid rgba(88,166,255,0.35); }
+
+    .sidebar-footer { margin-top: auto; padding: 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
+    .status-box { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 11px; font-size: 12px; display: flex; flex-direction: column; gap: 5px; }
+    .status-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+
+    .main { flex: 1; min-width: 0; padding: 22px 26px; display: flex; flex-direction: column; gap: 18px; }
+    .page-header {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+      padding-bottom: 14px; border-bottom: 1px solid var(--border);
+    }
+    .page-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+    .page-sub { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
+
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; }
+    .step-heading { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin-bottom: 12px; }
+    .step-num {
+      width: 22px; height: 22px; border-radius: 999px; background: var(--primary); color: #fff;
+      display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700;
+    }
+
+    .preset-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .preset-card {
+      text-align: left; padding: 14px; border-radius: 12px;
+      background: var(--card); border: 1px solid var(--border); color: var(--fg);
+      cursor: pointer; transition: border-color 0.15s, background 0.15s;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .preset-card:hover { border-color: #3d4d6b; background: var(--card-2); }
+    .preset-card.active { border: 2px solid var(--primary); background: #141c2c; }
+    .preset-top { display: flex; align-items: center; justify-content: space-between; }
+    .preset-name { font-size: 14px; font-weight: 700; }
+    .preset-desc { font-size: 12px; color: var(--muted); }
+
+    .form-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; align-items: start; }
+    .form-grid.full { grid-template-columns: 1fr; }
+    .options-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; }
+    .checks { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-size: 13px; }
+    .check-label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
+    .check-label input { accent-color: var(--primary); width: 15px; height: 15px; }
+
+    .telemetry-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+    .telemetry-pill {
+      display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px;
+      padding: 6px 11px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border);
+    }
+    .t-tokens { color: var(--link); font-weight: 700; }
+    .t-time { color: var(--warning); font-weight: 700; }
+    .t-price { color: var(--success); font-weight: 700; }
+    .t-local { color: var(--local); font-weight: 700; }
+
+    .dag-flow { display: flex; align-items: stretch; gap: 10px; overflow-x: auto; padding: 6px 0; }
+    .dag-wave { flex: 1; min-width: 210px; display: flex; flex-direction: column; gap: 8px; }
+    .dag-arrow { display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 18px; font-weight: 700; padding: 0 2px; }
+    .dag-node {
+      padding: 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--border);
+      display: flex; flex-direction: column; gap: 4px;
+    }
+    .dag-node.running { border-color: var(--primary); box-shadow: 0 0 0 1px rgba(47,129,247,0.25); }
+    .dag-node.completed { border-color: var(--success); }
+    .dag-node.waiting_confirmation { border-color: var(--warning); }
+    .dag-node.failed { border-color: var(--error); }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+    .dot.running { background: var(--primary); animation: pulse 1.2s infinite; }
+    .dot.completed { background: var(--success); }
+    .dot.waiting_confirmation { background: var(--warning); animation: pulse 1.2s infinite; }
+    .dot.failed { background: var(--error); }
+    @keyframes pulse { 0%,100% { opacity: 0.35; } 50% { opacity: 1; } }
+
+    .hitl-banner {
+      margin-top: 12px; padding: 14px; border-radius: 10px;
+      background: var(--bg); border: 2px solid var(--warning);
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .hitl-top { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+
+    .list-item {
+      padding: 11px 13px; border-radius: 9px; background: var(--bg); border: 1px solid var(--border-soft);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; font-size: 13px;
+    }
+    .table-wrap { overflow-x: auto; border-radius: 12px; border: 1px solid var(--border); background: var(--card); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--border-soft); vertical-align: top; }
+    th { color: var(--muted); font-size: 12px; font-weight: 600; background: var(--card-2); }
+    tr:last-child td { border-bottom: none; }
+
+    .subtabs { display: inline-flex; padding: 4px; border-radius: 9px; background: var(--card); border: 1px solid var(--border); gap: 4px; }
+    .subtab {
+      padding: 6px 13px; border-radius: 7px; border: none; background: transparent;
+      color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    .subtab.active { background: var(--primary); color: #fff; }
+
+    .rag-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    .kpi-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+    .kpi-val { font-size: 22px; font-weight: 800; margin-top: 4px; }
+
+    .provider-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
+    .provider-card { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 13px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+    .provider-card.active { border-color: var(--primary); }
+
+    .modal-backdrop {
+      position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,0.72);
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 100%; max-width: 440px; background: var(--card); border: 1px solid var(--border);
+      border-radius: 12px; overflow: hidden; box-shadow: 0 24px 64px rgba(0,0,0,0.8);
+    }
+    .modal-header { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; font-weight: 700; }
+    .modal-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; }
+    .modal-footer { padding: 12px 18px; border-top: 1px solid var(--border); display: flex; justify-content: flex-end; gap: 8px; background: var(--card-2); }
+
+    .key-box {
+      padding: 9px 11px; border-radius: 8px; background: var(--bg); border: 1px solid var(--success);
+      color: #aff5b4; font-size: 12px; word-break: break-all; user-select: all;
+    }
+    .toast {
+      position: fixed; right: 18px; bottom: 18px; z-index: 200;
+      padding: 10px 16px; border-radius: 9px; background: var(--card-2);
+      border: 1px solid var(--primary); color: var(--fg); font-size: 13px; font-weight: 600;
+      box-shadow: 0 12px 32px rgba(0,0,0,0.6); display: none;
+    }
+    .toast.show { display: block; }
+    .hidden { display: none !important; }
+    .muted { color: var(--muted); }
+    .stack { display: flex; flex-direction: column; gap: 10px; }
+
+    @media (max-width: 1100px) {
+      .preset-grid, .provider-grid, .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .rag-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 820px) {
+      .layout { flex-direction: column; }
+      .sidebar { width: 100%; border-right: none; border-bottom: 1px solid var(--border); }
+      .nav { flex-direction: row; overflow-x: auto; white-space: nowrap; }
+      .nav-btn { width: auto; }
+      .sidebar-footer { display: none; }
+      .main { padding: 16px; }
+      .form-grid, .preset-grid, .provider-grid, .kpi-grid { grid-template-columns: 1fr; }
+      .dag-flow { flex-direction: column; }
+      .dag-arrow { transform: rotate(90deg); }
+    }
+  </style>
+</head>
+<body>
+  <div class="layout">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-section">
+        <div class="brand">
+          <div class="brand-logo">AI</div>
+          <div style="min-width:0">
+            <div class="brand-title">Universal AI Engine</div>
+            <div class="brand-sub" id="active-role-sub">Загрузка...</div>
+          </div>
+        </div>
+
+        <label class="field-label" for="company-select">Активная компания</label>
+        <select id="company-select" class="select"></select>
+        <div class="company-actions">
+          <button id="open-company-modal" type="button" class="btn btn-sm">＋ Создать компанию</button>
+          <button id="open-key-modal" type="button" class="btn btn-sm" title="Войти по существующему X-API-Key">🔑 Ключ</button>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button data-tab="launcher" class="nav-btn active">
+          <span class="nav-left"><span>🚀</span><span>Запустить задачу</span></span>
+        </button>
+        <button data-tab="approvals" class="nav-btn">
+          <span class="nav-left"><span>⏳</span><span>Подтверждения</span></span>
+          <span id="nav-hitl-badge" class="badge badge-warn hidden">0</span>
+        </button>
+        <button data-tab="crm" class="nav-btn">
+          <span class="nav-left"><span>📋</span><span>CRM: Лиды и Сделки</span></span>
+        </button>
+        <button data-tab="rag" class="nav-btn">
+          <span class="nav-left"><span>📚</span><span>База знаний (RAG)</span></span>
+        </button>
+        <button data-tab="router" class="nav-btn">
+          <span class="nav-left"><span>🧠</span><span>Модели и токены</span></span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="status-box">
+          <div class="status-row">
+            <span class="muted">Режим ИИ</span>
+            <span id="sidebar-mode-pill" class="badge badge-ok">Cloud-First</span>
+          </div>
+          <div class="status-row">
+            <span class="muted">Тенант</span>
+            <span id="sidebar-slug" class="mono">—</span>
+          </div>
+          <div class="status-row">
+            <span class="muted">API-ключ</span>
+            <button id="copy-active-key" type="button" class="btn btn-sm" style="padding:2px 7px;font-size:11px">Копировать</button>
+          </div>
+        </div>
+        <a href="/docs" class="btn btn-sm btn-block" style="text-decoration:none">⚙️ Swagger REST API (/docs)</a>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <main class="main">
+      <header class="page-header">
+        <div>
+          <h1 id="page-title" class="page-title">Запустить AI-сценарий</h1>
+          <p id="page-subtitle" class="page-sub">Выберите готовую задачу, опишите цель обычным языком и нажмите «Запустить».</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <span id="tenant-pill" class="badge badge-info">Подключение...</span>
+          <a href="/docs" class="btn btn-sm" style="text-decoration:none">Swagger /docs</a>
+        </div>
+      </header>
+
+      <!-- ==================== TAB 1: LAUNCHER ==================== -->
+      <section id="tab-launcher" class="tab-panel stack">
+        <div>
+          <div class="step-heading"><span class="step-num">1</span><span>Что нужно сделать?</span></div>
+          <div class="preset-grid">
+            <button type="button" data-preset="lead_to_deal_pipeline" class="preset-card active">
+              <div class="preset-top"><span style="font-size:18px">🔍</span><span class="badge">2 шага</span></div>
+              <div class="preset-name">Найти лидов → Сделка</div>
+              <div class="preset-desc">Поиск компаний в интернете, сверка с CRM и оценка продажником.</div>
+            </button>
+            <button type="button" data-preset="support_ticket_resolution" class="preset-card">
+              <div class="preset-top"><span style="font-size:18px">🎧</span><span class="badge">RAG + ТЗ</span></div>
+              <div class="preset-name">Ответ клиенту (Поддержка)</div>
+              <div class="preset-desc">Найти ответ в базе знаний с цитатами и оформить задачу.</div>
+            </button>
+            <button type="button" data-preset="sales_analytics_report" class="preset-card">
+              <div class="preset-top"><span style="font-size:18px">📊</span><span class="badge">Отчёт</span></div>
+              <div class="preset-name">Аналитика продаж</div>
+              <div class="preset-desc">Выручка (только won), зависшие сделки и точки роста.</div>
+            </button>
+            <button type="button" data-preset="growth_overview_parallel" class="preset-card">
+              <div class="preset-top"><span style="font-size:18px">⚡</span><span class="badge">Параллельно</span></div>
+              <div class="preset-name">Быстрый аудит (2 облака)</div>
+              <div class="preset-desc">Одновременно аналитика + поиск лидов → общий план продаж.</div>
+            </button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="step-heading"><span class="step-num">2</span><span>Параметры задачи (обычным языком, без JSON)</span></div>
+
+          <div id="launcher-form-grid" class="form-grid">
+            <div>
+              <label for="task-query" class="field-label" id="query-label" style="color:var(--fg);line-height:1.45">Кого или что ищем?</label>
+              <textarea id="task-query" rows="4" class="textarea" placeholder="Опишите задачу простыми словами на русском, армянском или английском..."></textarea>
+            </div>
+            <div id="search-side-fields" class="stack">
+              <div>
+                <label for="task-city" class="field-label">Город или страна</label>
+                <input id="task-city" type="text" class="input" value="Armenia" placeholder="Ереван, Армения..." />
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 90px;gap:8px">
+                <div>
+                  <label for="task-industry" class="field-label">Отрасль (необяз.)</label>
+                  <input id="task-industry" type="text" class="input" placeholder="Electrical & Hardware" />
+                </div>
+                <div>
+                  <label for="task-limit" class="field-label">Лимит</label>
+                  <input id="task-limit" type="number" min="1" max="30" value="5" class="input mono" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="options-bar">
+            <div class="checks">
+              <label class="check-label" id="opt-save-wrap">
+                <input id="opt-save-crm" type="checkbox" checked />
+                <span>Сохранить лидов в CRM (с подтверждением)</span>
+              </label>
+              <label class="check-label" id="opt-deal-wrap">
+                <input id="opt-propose-deal" type="checkbox" checked />
+                <span>Предложить сделку</span>
+              </label>
+              <label class="check-label">
+                <input id="opt-force-local" type="checkbox" />
+                <span id="local-checkbox-label">🖥️ Запустить на локальной модели (qwen3.5:4b)</span>
+              </label>
+            </div>
+
+            <button id="run-task-btn" type="button" class="btn btn-primary" style="padding:10px 20px;font-size:14px">
+              <span>▶</span>
+              <span>Запустить AI-агентов</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Step 3: Live Execution, Colored Telemetry & DAG -->
+        <div class="card stack">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span class="step-heading" style="margin:0">Ход выполнения (DAG)</span>
+              <span id="exec-status-badge" class="badge">Готов к запуску</span>
+              <select id="recent-tasks-select" class="select" style="width:auto;max-width:240px;padding:4px 8px;font-size:12px">
+                <option value="">Последние задачи...</option>
+              </select>
+              <button id="resume-task-btn" type="button" class="btn btn-sm btn-primary hidden">🔄 Продолжить (Resume)</button>
+            </div>
+
+            <div class="telemetry-wrap mono">
+              <div class="telemetry-pill">
+                <span style="font-family:inherit;font-weight:600">☁️ AI Agents:</span>
+                <span>Tokens: <span id="tel-tokens" class="t-tokens">0</span></span>
+                <span class="muted">·</span>
+                <span>Time: <span id="tel-cloud-time" class="t-time">0.0с</span></span>
+                <span class="muted">·</span>
+                <span>Price: <span id="tel-price" class="t-price">$0.0000</span></span>
+              </div>
+              <div class="telemetry-pill">
+                <span style="font-family:inherit;font-weight:600" id="tel-local-label">🖥️ Local LLM (qwen3.5:4b):</span>
+                <span>Time: <span id="tel-local-time" class="t-local">0.0с</span></span>
+              </div>
+            </div>
+          </div>
+
+          <div id="dag-visual" class="dag-flow"></div>
+
+          <!-- Inline HITL Action Banner -->
+          <div id="inline-hitl-box" class="hitl-banner hidden">
+            <div class="hitl-top">
+              <div style="min-width:0;flex:1">
+                <div style="font-size:14px;font-weight:700" id="inline-hitl-title">⏸️ Требуется подтверждение</div>
+                <div class="muted" style="font-size:12px;margin-top:3px" id="inline-hitl-desc"></div>
+              </div>
+              <div style="display:flex;gap:8px;flex-shrink:0">
+                <button id="inline-reject-btn" type="button" class="btn btn-sm btn-danger">✕ Отклонить</button>
+                <button id="inline-approve-btn" type="button" class="btn btn-sm btn-success">✓ Подтвердить и продолжить</button>
+              </div>
+            </div>
+            <div id="inline-hitl-details" class="stack"></div>
+          </div>
+
+          <!-- Results -->
+          <div id="exec-output" class="hidden stack" style="padding-top:12px;border-top:1px solid var(--border-soft)"></div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: APPROVALS (HITL) ==================== -->
+      <section id="tab-approvals" class="tab-panel hidden stack">
+        <div class="card muted" style="font-size:13px">
+          AI-агенты <strong>не создают сделки и не загружают массово лидов без вашего согласия</strong>. Все важные действия сначала попадают сюда (Human-in-the-Loop).
+        </div>
+        <div id="approvals-list" class="stack"></div>
+      </section>
+
+      <!-- ==================== TAB 3: CRM ==================== -->
+      <section id="tab-crm" class="tab-panel hidden stack">
+        <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+          <div class="subtabs">
+            <button type="button" id="crm-sub-leads" class="subtab active">Лиды</button>
+            <button type="button" id="crm-sub-deals" class="subtab">Сделки</button>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <button type="button" id="toggle-add-lead" class="btn btn-sm btn-primary">＋ Добавить лида</button>
+            <button type="button" id="refresh-crm-btn" class="btn btn-sm">↻ Обновить</button>
+          </div>
+        </div>
+
+        <form id="add-lead-form" class="card hidden" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end">
+          <div>
+            <label class="field-label">Компания *</label>
+            <input id="lead-name" required class="input" placeholder="ООО ЭнергоСвет" />
+          </div>
+          <div>
+            <label class="field-label">Отрасль</label>
+            <input id="lead-industry" class="input" placeholder="Electrical & Hardware" />
+          </div>
+          <div>
+            <label class="field-label">Телефон / Email</label>
+            <input id="lead-phone" class="input" placeholder="+374 10 000-000" />
+          </div>
+          <div>
+            <label class="field-label">Сайт</label>
+            <input id="lead-website" class="input" placeholder="https://example.am" />
+          </div>
+          <div style="display:flex;gap:6px">
+            <button type="submit" class="btn btn-success btn-sm">Сохранить</button>
+            <button type="button" id="cancel-add-lead" class="btn btn-sm">Отмена</button>
+          </div>
+        </form>
+
+        <div id="crm-leads-view" class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Компания и сайт</th>
+                <th>Отрасль</th>
+                <th>Контакты</th>
+                <th>Оценка</th>
+                <th>Статус</th>
+              </tr>
+            </thead>
+            <tbody id="crm-leads-tbody"></tbody>
+          </table>
+        </div>
+
+        <div id="crm-deals-view" class="table-wrap hidden">
+          <table>
+            <thead>
+              <tr>
+                <th>Сделка</th>
+                <th>Этап</th>
+                <th>Сумма</th>
+                <th>Вероятность</th>
+              </tr>
+            </thead>
+            <tbody id="crm-deals-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 4: RAG ==================== -->
+      <section id="tab-rag" class="tab-panel hidden stack">
+        <div class="rag-grid">
+          <div class="card stack">
+            <div style="font-weight:700;font-size:15px">Задать вопрос базе знаний (HY / RU / EN)</div>
+            <label for="rag-input" class="field-label" style="color:var(--fg)">
+              Спрашивайте ваши вопросы. Support Agent будет отвечать на основе загруженных документов компании с указанием источников.
+            </label>
+            <textarea id="rag-input" rows="4" class="textarea" placeholder="Введите вопрос на армянском, русском или английском..."></textarea>
+            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+              <label class="check-label" style="font-size:12px">
+                <input id="rag-force-local" type="checkbox" />
+                <span id="rag-local-label">🖥️ Ответить локальной моделью (qwen3.5:4b)</span>
+              </label>
+              <button id="rag-ask-btn" type="button" class="btn btn-primary">Спросить RAG</button>
+            </div>
+            <div id="rag-answer-box" class="hidden list-item" style="flex-direction:column;align-items:stretch"></div>
+          </div>
+
+          <div class="card stack">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+              <div style="font-weight:700;font-size:15px">Документы компании</div>
+              <button id="toggle-doc-form" type="button" class="btn btn-sm btn-primary">＋ Добавить</button>
+            </div>
+
+            <form id="doc-add-form" class="hidden stack" style="padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--border)">
+              <div>
+                <label class="field-label">Название документа *</label>
+                <input id="doc-title" required class="input" placeholder="Прайс-лист электротоваров 2026" />
+              </div>
+              <div>
+                <label class="field-label">Текст документа (или выберите .txt / .md файл ниже)</label>
+                <textarea id="doc-content" rows="4" class="textarea" placeholder="Вставьте текст прайса, условий доставки, гарантии или FAQ..."></textarea>
+              </div>
+              <div>
+                <input id="doc-file" type="file" accept=".txt,.md,.csv,.json" style="font-size:12px;color:var(--muted);width:100%" />
+              </div>
+              <div style="display:flex;justify-content:flex-end;gap:6px">
+                <button type="button" id="cancel-doc-form" class="btn btn-sm">Отмена</button>
+                <button type="submit" class="btn btn-sm btn-success">Загрузить в RAG</button>
+              </div>
+            </form>
+
+            <div id="rag-docs-list" class="stack"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 5: LLM ROUTER ==================== -->
+      <section id="tab-router" class="tab-panel hidden stack">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="muted" style="font-size:12px">☁️ Облако — Токены (последняя задача)</div>
+            <div id="kpi-tokens" class="kpi-val mono t-tokens">0</div>
+          </div>
+          <div class="kpi-card">
+            <div class="muted" style="font-size:12px">☁️ Облако — Время</div>
+            <div id="kpi-cloud-time" class="kpi-val mono t-time">0.0с</div>
+          </div>
+          <div class="kpi-card">
+            <div class="muted" style="font-size:12px">☁️ Облако — Стоимость</div>
+            <div id="kpi-price" class="kpi-val mono t-price">$0.0000</div>
+          </div>
+          <div class="kpi-card">
+            <div class="muted" style="font-size:12px" id="kpi-local-title">🖥️ Local LLM (qwen3.5:4b) — Время</div>
+            <div id="kpi-local-time" class="kpi-val mono t-local">0.0с</div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
+            <div>
+              <div style="font-weight:700;font-size:15px">Каскад моделей (Auto-Failover)</div>
+              <div class="muted" style="font-size:12px">Если главный API недоступен — движок автоматически переключится на резервный.</div>
+            </div>
+            <div class="subtabs">
+              <button type="button" id="mode-cloud" class="subtab active">☁️ Cloud-First</button>
+              <button type="button" id="mode-local" class="subtab">🖥️ Локальная модель (qwen3.5:4b)</button>
+            </div>
+          </div>
+          <div id="provider-cards" class="provider-grid"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal: Create New Company (NO Email field!) -->
+  <div id="company-modal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <span>🏢 Создать новую компанию</span>
+        <button id="close-company-modal" type="button" class="btn btn-sm">✕</button>
+      </div>
+      <form id="company-form">
+        <div class="modal-body">
+          <div class="muted" style="font-size:12px">
+            Ключ чужой компании не нужен — создаётся чистая изолированная база (PostgreSQL RLS) и сразу выдаётся ваш X-API-Key.
+          </div>
+          <div>
+            <label class="field-label" for="new-co-name">Название компании *</label>
+            <input id="new-co-name" type="text" required class="input" placeholder="Например: Electro Armenia LLC" />
+          </div>
+          <div>
+            <label class="field-label" for="new-co-industry">Отрасль</label>
+            <input id="new-co-industry" type="text" class="input" placeholder="Например: Электротовары (опт)" />
+          </div>
+          <div id="new-co-result" class="hidden stack"></div>
+        </div>
+        <div class="modal-footer">
+          <button id="cancel-company-modal" type="button" class="btn btn-sm">Закрыть</button>
+          <button id="submit-company-btn" type="submit" class="btn btn-sm btn-primary">Создать и войти</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal: Login with existing API key -->
+  <div id="key-modal" class="modal-backdrop">
+    <div class="modal">
+      <div class="modal-header">
+        <span>🔑 Войти по API-ключу</span>
+        <button id="close-key-modal" type="button" class="btn btn-sm">✕</button>
+      </div>
+      <form id="key-form">
+        <div class="modal-body">
+          <div class="muted" style="font-size:12px">Введите существующий X-API-Key вашей компании (например, сохранённый ранее или демо-ключ).</div>
+          <div>
+            <label class="field-label" for="manual-api-key">X-API-Key *</label>
+            <input id="manual-api-key" type="text" required class="input mono" placeholder="electro-armenia-adm-..." />
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button id="cancel-key-modal" type="button" class="btn btn-sm">Отмена</button>
+          <button type="submit" class="btn btn-sm btn-primary">Войти</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const STORAGE_COMPANIES = "uai_saved_companies_v1";
+    const STORAGE_ACTIVE_KEY = "uai_active_api_key_v1";
+
+    const DEFAULT_COMPANIES = [
+      { name: "Acme Dental Equipment (демо)", slug: "acme-dental", apiKey: "acme-admin-key" },
+      { name: "Nordic SaaS Telemetry (демо)", slug: "nordic-saas", apiKey: "nordic-admin-key" }
+    ];
+
+    const state = {
+      companies: [],
+      apiKey: "",
+      tenantInfo: null,
+      localModelName: "qwen3.5:4b",
+      activePreset: "lead_to_deal_pipeline",
+      routingMode: "cloud_first",
+      currentTaskId: null,
+      currentPendingAction: null,
+      pollTimer: null
+    };
+
+    const PRESET_META = {
+      lead_to_deal_pipeline: {
+        label: "Кого или что ищем?",
+        showSearchSide: true,
+        showSave: true,
+        showDeal: true,
+        placeholder: "Например: Магазины электротоваров, стройматериалов и электромонтаж (розетки, выключатели, автоматы, УЗО) в Армении"
+      },
+      support_ticket_resolution: {
+        label: "Спрашивайте ваши вопросы. Support Agent будет отвечать на вопросы. Чтобы ответ был ближе по делу компании, надо заливать соответствующую информацию в RAG",
+        showSearchSide: false,
+        showSave: false,
+        showDeal: false,
+        placeholder: "Введите вопрос клиента на армянском, русском или английском..."
+      },
+      sales_analytics_report: {
+        label: "Что проанализировать в CRM и продажах?",
+        showSearchSide: false,
+        showSave: false,
+        showDeal: false,
+        placeholder: "Например: Подготовь отчёт по продажам, найди зависшие сделки и точки роста"
+      },
+      growth_overview_parallel: {
+        label: "Цель аудита и каких новых клиентов найти на рынке",
+        showSearchSide: true,
+        showSave: false,
+        showDeal: false,
+        placeholder: "Например: Проанализируй CRM и параллельно найди новые компании на рынке в Армении"
+      }
+    };
+
+    const PAGE_HEADERS = {
+      launcher: ["Запустить AI-сценарий", "Выберите готовую задачу, опишите цель обычным языком и нажмите «Запустить»."],
+      approvals: ["Подтверждения действий (HITL)", "Одобряйте или отклоняйте важные действия ИИ в один клик."],
+      crm: ["CRM: Лиды и Сделки", "Изолированная база активной компании (PostgreSQL RLS)."],
+      rag: ["База знаний (RAG + Память)", "Загружайте документы компании и задавайте вопросы на HY / RU / EN с цитатами."],
+      router: ["LLM-роутер и статистика", "Управляйте каскадом моделей: облако → резервные API → локальная модель."]
+    };
+
+    function esc(v) {
+      return String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById("toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(el._t);
+      el._t = setTimeout(() => el.classList.remove("show"), 3200);
+    }
+
+    function formatSiteLink(url) {
+      if (!url) return "";
+      const raw = String(url).trim();
+      if (!/^https?:\/\//i.test(raw)) return `<span class="muted">${esc(raw)}</span>`;
+      const clean = raw.replace(/^https?:\/\/(www\.)?/i, "").replace(/\/$/, "");
+      return `<a href="${esc(raw)}" target="_blank" rel="noopener noreferrer" style="word-break:break-all">🌐 ${esc(clean)}</a>`;
+    }
+
+    async function apiFetch(path, options = {}) {
+      const headers = Object.assign({}, options.headers || {});
+      if (state.apiKey && !options.skipAuth) {
+        headers["X-API-Key"] = state.apiKey;
+      }
+      if (options.json !== undefined) {
+        headers["Content-Type"] = "application/json";
+      }
+      const resp = await fetch(path, {
+        method: options.method || "GET",
+        headers,
+        body: options.json !== undefined ? JSON.stringify(options.json) : options.body
+      });
+      const text = await resp.text();
+      let data = null;
+      try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+      if (!resp.ok) {
+        const msg = (data && typeof data === "object" && data.detail)
+          ? (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail))
+          : (text || `HTTP ${resp.status}`);
+        throw new Error(msg);
+      }
+      return data;
+    }
+
+    function loadSavedCompanies() {
+      try {
+        const raw = localStorage.getItem(STORAGE_COMPANIES);
+        state.companies = raw ? JSON.parse(raw) : [...DEFAULT_COMPANIES];
+        if (!Array.isArray(state.companies) || !state.companies.length) state.companies = [...DEFAULT_COMPANIES];
+      } catch {
+        state.companies = [...DEFAULT_COMPANIES];
+      }
+      const savedKey = localStorage.getItem(STORAGE_ACTIVE_KEY);
+      state.apiKey = savedKey || state.companies[0].apiKey;
+    }
+
+    function persistCompanies() {
+      localStorage.setItem(STORAGE_COMPANIES, JSON.stringify(state.companies));
+      localStorage.setItem(STORAGE_ACTIVE_KEY, state.apiKey);
+    }
+
+    function renderCompanySelect() {
+      const sel = document.getElementById("company-select");
+      sel.innerHTML = "";
+      state.companies.forEach(c => {
+        const opt = document.createElement("option");
+        opt.value = c.apiKey;
+        opt.textContent = c.name;
+        if (c.apiKey === state.apiKey) opt.selected = true;
+        sel.appendChild(opt);
+      });
+    }
+
+    function updateLocalModelLabels(modelName) {
+      if (!modelName) return;
+      state.localModelName = modelName;
+      document.getElementById("local-checkbox-label").textContent = `🖥️ Запустить на локальной модели (${modelName})`;
+      document.getElementById("rag-local-label").textContent = `🖥️ Ответить локальной моделью (${modelName})`;
+      document.getElementById("tel-local-label").textContent = `🖥️ Local LLM (${modelName}):`;
+      document.getElementById("kpi-local-title").textContent = `🖥️ Local LLM (${modelName}) — Время`;
+      document.getElementById("mode-local").textContent = `🖥️ Локальная модель (${modelName})`;
+    }
+
+    async function loadHealth() {
+      try {
+        const h = await apiFetch("/health", { skipAuth: true });
+        if (h && h.default_ollama_model) {
+          updateLocalModelLabels(h.default_ollama_model);
+        }
+      } catch {}
+    }
+
+    async function refreshAllForActiveCompany() {
+      stopPolling();
+      state.currentTaskId = null;
+      state.currentPendingAction = null;
+      document.getElementById("inline-hitl-box").classList.add("hidden");
+      document.getElementById("exec-output").classList.add("hidden");
+      document.getElementById("resume-task-btn").classList.add("hidden");
+
+      try {
+        const me = await apiFetch("/tenants/me");
+        state.tenantInfo = me;
+        document.getElementById("tenant-pill").textContent = `${me.name} · ${me.current_user.role}`;
+        document.getElementById("active-role-sub").textContent = `${me.name} (${me.current_user.role})`;
+        document.getElementById("sidebar-slug").textContent = me.slug;
+
+        if (!state.companies.some(c => c.apiKey === state.apiKey)) {
+          state.companies.unshift({ name: me.name, slug: me.slug, apiKey: state.apiKey });
+          persistCompanies();
+          renderCompanySelect();
+        }
+      } catch (err) {
+        document.getElementById("tenant-pill").textContent = "Ошибка ключа";
+        showToast("Ошибка авторизации: " + err.message);
+        return;
+      }
+
+      applyPresetUI();
+      await Promise.all([
+        loadRecentTasks(),
+        loadPendingActions(),
+        loadCRM(),
+        loadDocuments(),
+        loadRouterStatus()
+      ]);
+    }
+
+    function applyPresetUI() {
+      const meta = PRESET_META[state.activePreset];
+      document.querySelectorAll(".preset-card").forEach(btn => {
+        btn.classList.toggle("active", btn.dataset.preset === state.activePreset);
+      });
+      document.getElementById("query-label").textContent = meta.label;
+      document.getElementById("task-query").placeholder = meta.placeholder;
+      document.getElementById("search-side-fields").classList.toggle("hidden", !meta.showSearchSide);
+      document.getElementById("launcher-form-grid").classList.toggle("full", !meta.showSearchSide);
+      document.getElementById("opt-save-wrap").classList.toggle("hidden", !meta.showSave);
+      document.getElementById("opt-deal-wrap").classList.toggle("hidden", !meta.showDeal);
+
+      if (!state.currentTaskId) {
+        renderEmptyPresetDag();
+        updateTelemetryUI({ cloudTokens: 0, cloudTimeMs: 0, cloudPrice: 0, localTimeMs: 0 });
+      }
+    }
+
+    function renderEmptyPresetDag() {
+      const map = {
+        lead_to_deal_pipeline: [[{ id: "discover_leads", agent_name: "customer_search", status: "pending" }], [{ id: "qualify_and_propose_deal", agent_name: "sales", status: "pending" }]],
+        support_ticket_resolution: [[{ id: "resolve_support_inquiry", agent_name: "support", status: "pending" }]],
+        sales_analytics_report: [[{ id: "generate_analytics_report", agent_name: "analytics", status: "pending" }]],
+        growth_overview_parallel: [
+          [{ id: "revenue_analytics", agent_name: "analytics", status: "pending" }, { id: "market_prospecting", agent_name: "customer_search", status: "pending" }],
+          [{ id: "sales_action_plan", agent_name: "sales", status: "pending" }]
+        ]
+      };
+      const waves = map[state.activePreset] || [];
+      renderDagFromWaves(waves);
+      document.getElementById("exec-status-badge").textContent = "Готов к запуску";
+      document.getElementById("exec-status-badge").className = "badge";
+    }
+
+    function renderDagFromWaves(wavesOfNodes) {
+      const wrap = document.getElementById("dag-visual");
+      wrap.innerHTML = "";
+      wavesOfNodes.forEach((waveNodes, idx) => {
+        const col = document.createElement("div");
+        col.className = "dag-wave";
+        waveNodes.forEach(n => {
+          const st = n.status || "pending";
+          const ms = n.execution_time_ms ? `${(n.execution_time_ms / 1000).toFixed(1)}с` : "";
+          const modelStr = n.model_name ? `${n.provider === "ollama" ? "🖥️ " : "☁️ "}${n.model_name}` : "Ожидает";
+          const div = document.createElement("div");
+          div.className = `dag-node ${st}`;
+          div.innerHTML = `
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+              <strong style="font-size:13px">${esc(n.id)}</strong>
+              <span class="dot ${st}"></span>
+            </div>
+            <div class="muted" style="font-size:12px">Агент: ${esc(n.agent_name)} · ${esc(st)}</div>
+            <div class="mono muted" style="font-size:11px">${esc(modelStr)}${ms ? " · " + ms : ""}</div>
+            ${n.error_message ? `<div style="font-size:11px;color:#ff7b72">${esc(n.error_message)}</div>` : ""}
+          `;
+          col.appendChild(div);
+        });
+        wrap.appendChild(col);
+        if (idx < wavesOfNodes.length - 1) {
+          const arr = document.createElement("div");
+          arr.className = "dag-arrow";
+          arr.textContent = "→";
+          wrap.appendChild(arr);
+        }
+      });
+    }
+
+    function updateTelemetryUI({ cloudTokens = 0, cloudTimeMs = 0, cloudPrice = 0, localTimeMs = 0 }) {
+      const tokStr = Number(cloudTokens || 0).toLocaleString("ru-RU");
+      const cTimeStr = `${(Number(cloudTimeMs || 0) / 1000).toFixed(1)}с`;
+      const priceStr = `$${Number(cloudPrice || 0).toFixed(4)}`;
+      const lTimeStr = `${(Number(localTimeMs || 0) / 1000).toFixed(1)}с`;
+
+      document.getElementById("tel-tokens").textContent = tokStr;
+      document.getElementById("tel-cloud-time").textContent = cTimeStr;
+      document.getElementById("tel-price").textContent = priceStr;
+      document.getElementById("tel-local-time").textContent = lTimeStr;
+
+      document.getElementById("kpi-tokens").textContent = tokStr;
+      document.getElementById("kpi-cloud-time").textContent = cTimeStr;
+      document.getElementById("kpi-price").textContent = priceStr;
+      document.getElementById("kpi-local-time").textContent = lTimeStr;
+    }
+
+    function computeSplitTelemetry(stats) {
+      let cloudTokens = 0, cloudTimeMs = 0, cloudPrice = 0, localTimeMs = 0;
+      const byModel = (stats && Array.isArray(stats.by_model)) ? stats.by_model : [];
+      byModel.forEach(m => {
+        if (m.provider === "ollama") {
+          localTimeMs += Number(m.execution_time_ms || 0);
+        } else {
+          cloudTokens += Number(m.total_tokens || 0);
+          cloudTimeMs += Number(m.execution_time_ms || 0);
+          cloudPrice += Number(m.estimated_cost || 0);
+        }
+      });
+      return { cloudTokens, cloudTimeMs, cloudPrice, localTimeMs };
+    }
+
+    async function runTask() {
+      const goal = document.getElementById("task-query").value.trim();
+      if (!goal) {
+        showToast("Опишите задачу в текстовом поле");
+        return;
+      }
+      const btn = document.getElementById("run-task-btn");
+      btn.disabled = true;
+      stopPolling();
+
+      const preset = state.activePreset;
+      const city = document.getElementById("task-city").value.trim() || null;
+      const industry = document.getElementById("task-industry").value.trim() || null;
+      const limit = Math.max(1, Math.min(30, parseInt(document.getElementById("task-limit").value || "5", 10)));
+      const saveToCrm = document.getElementById("opt-save-crm").checked;
+      const proposeDeal = document.getElementById("opt-propose-deal").checked;
+      const forceLocal = document.getElementById("opt-force-local").checked;
+
+      const inputPayload = {};
+      if (preset === "lead_to_deal_pipeline") {
+        inputPayload.query = goal;
+        if (city) inputPayload.city = city;
+        if (industry) inputPayload.industry = industry;
+        inputPayload.limit = limit;
+        inputPayload.save_to_crm = saveToCrm;
+        inputPayload.propose_deal = proposeDeal;
+        inputPayload.offer_description = goal;
+      } else if (preset === "support_ticket_resolution") {
+        inputPayload.message = goal;
+        inputPayload.session_id = "ui-support-" + Date.now();
+        inputPayload.create_crm_task = true;
+      } else if (preset === "growth_overview_parallel") {
+        inputPayload.query = goal;
+        if (city) inputPayload.city = city;
+        if (industry) inputPayload.industry = industry;
+        inputPayload.limit = limit;
+      }
+
+      try {
+        const task = await apiFetch("/tasks", {
+          method: "POST",
+          json: {
+            title: goal.slice(0, 90),
+            goal,
+            task_type: preset,
+            input_payload: inputPayload,
+            run_in_background: true,
+            force_local_model: forceLocal,
+            local_model: forceLocal ? state.localModelName : null
+          }
+        });
+        state.currentTaskId = task.id;
+        showToast("Задача запущена — следим за шагами в реальном времени");
+        await inspectTask(task.id);
+        startPolling(task.id);
+        loadRecentTasks();
+      } catch (err) {
+        showToast("Ошибка запуска: " + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function stopPolling() {
+      if (state.pollTimer) {
+        clearInterval(state.pollTimer);
+        state.pollTimer = null;
+      }
+    }
+
+    function startPolling(taskId) {
+      stopPolling();
+      state.pollTimer = setInterval(async () => {
+        const status = await inspectTask(taskId);
+        if (status && !["pending", "running"].includes(status)) {
+          stopPolling();
+          loadPendingActions();
+          loadCRM();
+          loadRecentTasks();
+        }
+      }, 1400);
+    }
+
+    async function inspectTask(taskId) {
+      if (!taskId) return null;
+      try {
+        const [task, dag, stats] = await Promise.all([
+          apiFetch(`/tasks/${taskId}`),
+          apiFetch(`/tasks/${taskId}/dag`),
+          apiFetch(`/tasks/${taskId}/stats`)
+        ]);
+
+        state.currentTaskId = task.id;
+        const badge = document.getElementById("exec-status-badge");
+        badge.textContent = task.status;
+        badge.className = "badge " + (
+          task.status === "completed" ? "badge-ok" :
+          task.status === "waiting_confirmation" ? "badge-warn" :
+          task.status === "failed" || task.status === "interrupted" ? "badge-err" : "badge-info"
+        );
+
+        document.getElementById("resume-task-btn").classList.toggle(
+          "hidden",
+          !["failed", "interrupted"].includes(task.status)
+        );
+
+        const nodesById = {};
+        (dag.nodes || []).forEach(n => { nodesById[n.id] = n; });
+        const waveNodes = (dag.waves || []).map(keys => keys.map(k => nodesById[k]).filter(Boolean));
+        if (waveNodes.length) renderDagFromWaves(waveNodes);
+
+        updateTelemetryUI(computeSplitTelemetry(stats));
+        renderTaskOutputs(task);
+
+        if (task.status === "waiting_confirmation") {
+          await showInlineHitlForTask(task.id);
+        } else {
+          document.getElementById("inline-hitl-box").classList.add("hidden");
+          state.currentPendingAction = null;
+        }
+        return task.status;
+      } catch (err) {
+        showToast("Ошибка загрузки задачи: " + err.message);
+        stopPolling();
+        return null;
+      }
+    }
+
+    async function showInlineHitlForTask(taskId) {
+      const actions = await apiFetch("/actions?status=pending");
+      const match = actions.find(a => a.task_id === taskId);
+      const box = document.getElementById("inline-hitl-box");
+      if (!match) {
+        box.classList.add("hidden");
+        return;
+      }
+      state.currentPendingAction = match;
+      document.getElementById("inline-hitl-title").textContent = `⏸️ Подтвердите действие (${match.agent_name})`;
+      document.getElementById("inline-hitl-desc").textContent = match.summary;
+
+      const det = document.getElementById("inline-hitl-details");
+      const p = match.payload || {};
+      if (match.action_type === "bulk_create_leads" && Array.isArray(p.leads)) {
+        det.innerHTML = p.leads.map(l => `
+          <div class="list-item">
+            <div>
+              <strong>${esc(l.company_name)}</strong>
+              <span class="muted"> · ${esc(l.phone || l.email || l.city || "")}</span>
+            </div>
+            <div>${formatSiteLink(l.website)}</div>
+          </div>
+        `).join("");
+      } else if (match.action_type === "create_deal") {
+        det.innerHTML = `
+          <div class="list-item">
+            <div><strong>${esc(p.title)}</strong><div class="muted" style="font-size:12px">${esc(p.notes || "")}</div></div>
+            <div class="mono"><strong>${esc(p.amount)} ${esc(p.currency || "USD")}</strong> · ${esc(p.stage)}</div>
+          </div>
+        `;
+      } else {
+        det.innerHTML = `<pre class="mono muted" style="font-size:11px;white-space:pre-wrap;margin:0">${esc(JSON.stringify(p, null, 2))}</pre>`;
+      }
+      box.classList.remove("hidden");
+    }
+
+    function renderTaskOutputs(task) {
+      const outEl = document.getElementById("exec-output");
+      const completedSteps = (task.steps || []).filter(s => s.output_data);
+      if (!completedSteps.length) {
+        outEl.classList.add("hidden");
+        return;
+      }
+      outEl.innerHTML = completedSteps.map(step => {
+        const d = step.output_data || {};
+        let inner = "";
+
+        if (step.agent_name === "customer_search") {
+          if (d.no_leads_found || !(d.leads && d.leads.length)) {
+            const alts = (d.alternative_ways_to_find_leads || []).map(a => `<li>${esc(a)}</li>`).join("");
+            inner = `
+              <div style="color:var(--warning);font-weight:700">${esc(d.message || "Подходящих лидов не найдено (0 результатов).")}</div>
+              ${alts ? `<ul style="margin:6px 0 0 18px;font-size:12px;color:var(--muted)">${alts}</ul>` : ""}
+            `;
+          } else {
+            inner = d.leads.map(l => `
+              <div class="list-item">
+                <div style="min-width:0">
+                  <div><strong>${esc(l.company_name)}</strong> ${l.already_in_crm ? `<span class="badge badge-info">Уже в CRM</span>` : ""}</div>
+                  <div class="muted" style="font-size:12px">${esc(l.industry || "")}${l.city ? " · " + esc(l.city) : ""}${l.phone ? " · " + esc(l.phone) : ""}${l.email ? " · " + esc(l.email) : ""}</div>
+                </div>
+                <div>${formatSiteLink(l.website)}</div>
+              </div>
+            `).join("");
+          }
+        } else if (step.agent_name === "sales") {
+          const analysis = d.analysis || {};
+          if (d.no_leads_found) {
+            const alts = (d.alternative_ways_to_find_leads || []).map(a => `<li>${esc(a)}</li>`).join("");
+            inner = `<div style="color:var(--warning);font-weight:700">${esc(d.message)}</div>${alts ? `<ul style="margin:6px 0 0 18px;font-size:12px;color:var(--muted)">${alts}</ul>` : ""}`;
+          } else {
+            const evals = Array.isArray(analysis.lead_evaluations) ? analysis.lead_evaluations : [];
+            const evalMap = {};
+            evals.forEach(ev => { if (ev.company_name) evalMap[ev.company_name.toLowerCase()] = ev; });
+            const leadCards = (d.scored_leads || []).map(l => {
+              const ev = evalMap[(l.company_name || "").toLowerCase()];
+              const verdict = ev ? ev.fit_verdict : "";
+              const badgeCls = verdict === "high" ? "badge-ok" : verdict === "not_fit" ? "badge-err" : "badge";
+              return `
+                <div class="list-item">
+                  <div style="min-width:0;flex:1">
+                    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center">
+                      <strong>${esc(l.company_name)}</strong>
+                      ${l.website ? formatSiteLink(l.website) : ""}
+                    </div>
+                    <div class="muted" style="font-size:12px">${esc(ev ? ev.fit_reason : (l.phone || l.email || ""))}</div>
+                  </div>
+                  <div style="display:flex;gap:6px;align-items:center">
+                    <span class="badge mono">Score ${esc(l.score)}</span>
+                    ${verdict ? `<span class="badge ${badgeCls}">${esc(verdict)}</span>` : ""}
+                  </div>
+                </div>
+              `;
+            }).join("");
+            inner = `
+              ${analysis.summary ? `<div style="font-size:13px">${esc(analysis.summary)}</div>` : ""}
+              ${analysis.recommended_next_step ? `<div class="muted" style="font-size:12px"><strong>Следующий шаг:</strong> ${esc(analysis.recommended_next_step)}</div>` : ""}
+              <div class="stack">${leadCards}</div>
+            `;
+          }
+        } else if (step.agent_name === "support") {
+          const cites = (d.citations || []).map(c => `<div style="font-size:12px;color:var(--link)">📎 ${esc(c.title)} (${esc(c.source)} · score ${Number(c.score || 0).toFixed(2)})</div>`).join("");
+          inner = `
+            <div style="white-space:pre-wrap">${esc(d.answer || (d.analysis && d.analysis.summary) || "")}</div>
+            ${cites ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border-soft)">${cites}</div>` : ""}
+          `;
+        } else if (step.agent_name === "analytics") {
+          const m = d.metrics || {};
+          const ins = d.insights || {};
+          inner = `
+            <div class="list-item">
+              <div>Выручка (won): <strong class="t-price">${esc(m.total_sales_revenue ?? 0)}</strong> · Заказов: <strong>${esc(m.sales_orders_count ?? 0)}</strong> · Сделок: <strong>${esc(m.deals_count ?? 0)}</strong></div>
+            </div>
+            ${ins.summary ? `<div style="font-size:13px">${esc(ins.summary)}</div>` : ""}
+          `;
+        } else {
+          inner = `<pre class="mono muted" style="font-size:11px;white-space:pre-wrap;margin:0">${esc(JSON.stringify(d, null, 2))}</pre>`;
+        }
+
+        return `
+          <div class="stack" style="gap:8px">
+            <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px">
+              <strong>Шаг: ${esc(step.step_key)} (${esc(step.agent_name)})</strong>
+              <span class="muted mono">${esc(d.model_name || "")}</span>
+            </div>
+            ${inner}
+          </div>
+        `;
+      }).join('<hr style="border:none;border-top:1px solid var(--border-soft);margin:4px 0" />');
+      outEl.classList.remove("hidden");
+    }
+
+    async function decideAction(actionId, decision) {
+      try {
+        const res = await apiFetch(`/actions/${actionId}/decision`, {
+          method: "POST",
+          json: { decision }
+        });
+        showToast(decision === "approve" ? "Одобрено! Продолжаем выполнение..." : "Отклонено");
+        await loadPendingActions();
+        await loadCRM();
+        if (res && res.task && res.task.id) {
+          await inspectTask(res.task.id);
+          if (["pending", "running"].includes(res.task.status)) startPolling(res.task.id);
+        }
+      } catch (err) {
+        showToast("Ошибка решения HITL: " + err.message);
+      }
+    }
+
+    async function loadRecentTasks() {
+      try {
+        const tasks = await apiFetch("/tasks?limit=15");
+        const sel = document.getElementById("recent-tasks-select");
+        sel.innerHTML = '<option value="">Последние задачи...</option>';
+        tasks.forEach(t => {
+          const opt = document.createElement("option");
+          opt.value = t.id;
+          opt.textContent = `[${t.status}] ${t.title.slice(0, 42)}`;
+          if (t.id === state.currentTaskId) opt.selected = true;
+          sel.appendChild(opt);
+        });
+      } catch {}
+    }
+
+    async function loadPendingActions() {
+      try {
+        const actions = await apiFetch("/actions?status=pending");
+        const badge = document.getElementById("nav-hitl-badge");
+        badge.textContent = String(actions.length);
+        badge.classList.toggle("hidden", actions.length === 0);
+
+        const list = document.getElementById("approvals-list");
+        if (!actions.length) {
+          list.innerHTML = `<div class="card muted" style="text-align:center">Нет ожидающих подтверждений — всё чисто ✓</div>`;
+          return;
+        }
+        list.innerHTML = actions.map(a => {
+          const leadsHtml = (a.action_type === "bulk_create_leads" && Array.isArray(a.payload?.leads))
+            ? `<div class="stack" style="margin-top:8px">${a.payload.leads.map(l => `
+                <div class="list-item">
+                  <span><strong>${esc(l.company_name)}</strong> <span class="muted">· ${esc(l.phone || l.email || "")}</span></span>
+                  <span>${formatSiteLink(l.website)}</span>
+                </div>`).join("")}</div>`
+            : "";
+          return `
+            <div class="card stack">
+              <div class="hitl-top">
+                <div style="min-width:0;flex:1">
+                  <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px">
+                    <span class="badge">${esc(a.agent_name)}</span>
+                    <span class="badge badge-warn">⏳ ${esc(a.action_type)}</span>
+                  </div>
+                  <div style="font-weight:700;font-size:14px">${esc(a.summary)}</div>
+                </div>
+                <div style="display:flex;gap:8px;flex-shrink:0">
+                  <button data-act="${esc(a.id)}" data-dec="reject" class="hitl-btn btn btn-sm btn-danger">✕ Отклонить</button>
+                  <button data-act="${esc(a.id)}" data-dec="approve" class="hitl-btn btn btn-sm btn-success">✓ Одобрить</button>
+                </div>
+              </div>
+              ${leadsHtml}
+            </div>
+          `;
+        }).join("");
+
+        list.querySelectorAll(".hitl-btn").forEach(btn => {
+          btn.addEventListener("click", () => decideAction(btn.dataset.act, btn.dataset.dec));
+        });
+      } catch {}
+    }
+
+    async function loadCRM() {
+      try {
+        const [leads, deals] = await Promise.all([apiFetch("/crm/leads"), apiFetch("/crm/deals")]);
+        const lt = document.getElementById("crm-leads-tbody");
+        lt.innerHTML = leads.length
+          ? leads.map(l => `
+            <tr>
+              <td>
+                <div style="font-weight:600">${esc(l.company_name)}</div>
+                ${l.website ? `<div style="margin-top:3px;font-size:12px">${formatSiteLink(l.website)}</div>` : ""}
+              </td>
+              <td class="muted">${esc(l.industry || "—")}</td>
+              <td class="muted">${esc([l.phone, l.email, l.city].filter(Boolean).join(" · ") || "—")}</td>
+              <td class="mono">${esc(l.score ?? 0)}/100</td>
+              <td><span class="badge">${esc(l.status)}</span></td>
+            </tr>
+          `).join("")
+          : `<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Лидов пока нет — запустите поиск или добавьте вручную</td></tr>`;
+
+        const dt = document.getElementById("crm-deals-tbody");
+        dt.innerHTML = deals.length
+          ? deals.map(d => `
+            <tr>
+              <td><strong>${esc(d.title)}</strong>${d.notes ? `<div class="muted" style="font-size:12px;margin-top:2px">${esc(d.notes.slice(0, 110))}</div>` : ""}</td>
+              <td><span class="badge">${esc(d.stage)}</span></td>
+              <td class="mono t-price">${esc(d.amount)} ${esc(d.currency)}</td>
+              <td class="mono muted">${esc(d.probability)}%</td>
+            </tr>
+          `).join("")
+          : `<tr><td colspan="4" class="muted" style="text-align:center;padding:22px">Сделок пока нет</td></tr>`;
+      } catch {}
+    }
+
+    async function loadDocuments() {
+      try {
+        const docs = await apiFetch("/rag/documents");
+        const wrap = document.getElementById("rag-docs-list");
+        wrap.innerHTML = docs.length
+          ? docs.map(d => `
+            <div class="list-item">
+              <div style="min-width:0">
+                <div style="font-weight:600">📄 ${esc(d.title)}</div>
+                <div class="muted" style="font-size:11px">${esc(d.source)}</div>
+              </div>
+            </div>
+          `).join("")
+          : `<div class="muted" style="font-size:12px">Документов пока нет. Нажмите «＋ Добавить», чтобы загрузить прайсы и FAQ компании.</div>`;
+      } catch {}
+    }
+
+    async function loadRouterStatus() {
+      try {
+        const [provData, configs] = await Promise.all([
+          apiFetch("/routing-configs/providers"),
+          apiFetch("/routing-configs")
+        ]);
+        const defaultCfg = (configs || []).find(c => c.agent_name === "default" && !c.task_type);
+        state.routingMode = (defaultCfg && defaultCfg.primary_provider === "ollama") ? "force_local" : "cloud_first";
+        const isLocal = state.routingMode === "force_local";
+
+        document.getElementById("sidebar-mode-pill").textContent = isLocal ? `Local (${state.localModelName})` : "Cloud-First";
+        document.getElementById("sidebar-mode-pill").className = isLocal ? "badge badge-local" : "badge badge-ok";
+        document.getElementById("mode-cloud").classList.toggle("active", !isLocal);
+        document.getElementById("mode-local").classList.toggle("active", isLocal);
+
+        const cards = [];
+        const providers = provData.providers || {};
+        if (providers.openai_compatible) {
+          cards.push({ role: "1. Главный API", name: providers.openai_compatible.default_model || "Primary Cloud", status: providers.openai_compatible.configured ? "Активен" : "Не задан", active: !isLocal });
+        }
+        (provData.backup_chain || []).forEach((b, i) => {
+          cards.push({ role: `${i + 2}. Запаска #${i + 1}`, name: b.model, status: "Резерв", active: !isLocal });
+        });
+        if (providers.ollama) {
+          const lm = providers.ollama.default_model || state.localModelName;
+          updateLocalModelLabels(lm);
+          cards.push({ role: "Локальная модель", name: lm, status: "Ollama · $0", active: isLocal });
+        }
+
+        document.getElementById("provider-cards").innerHTML = cards.map(c => `
+          <div class="provider-card ${c.active ? "active" : ""}">
+            <div style="display:flex;justify-content:space-between;gap:6px">
+              <span class="muted">${esc(c.role)}</span>
+              <span class="t-price">${esc(c.status)}</span>
+            </div>
+            <strong style="font-size:13px">${esc(c.name)}</strong>
+          </div>
+        `).join("");
+      } catch {}
+    }
+
+    // Event wiring
+    document.querySelectorAll(".nav-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const tab = btn.dataset.tab;
+        document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+        document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
+        document.getElementById("tab-" + tab).classList.remove("hidden");
+        document.getElementById("page-title").textContent = PAGE_HEADERS[tab][0];
+        document.getElementById("page-subtitle").textContent = PAGE_HEADERS[tab][1];
+      });
+    });
+
+    document.querySelectorAll(".preset-card").forEach(btn => {
+      btn.addEventListener("click", () => {
+        state.activePreset = btn.dataset.preset;
+        state.currentTaskId = null;
+        document.getElementById("inline-hitl-box").classList.add("hidden");
+        document.getElementById("exec-output").classList.add("hidden");
+        applyPresetUI();
+      });
+    });
+
+    document.getElementById("run-task-btn").addEventListener("click", runTask);
+    document.getElementById("recent-tasks-select").addEventListener("change", (e) => {
+      if (e.target.value) inspectTask(e.target.value);
+    });
+    document.getElementById("resume-task-btn").addEventListener("click", async () => {
+      if (!state.currentTaskId) return;
+      try {
+        await apiFetch(`/tasks/${state.currentTaskId}/resume`, { method: "POST", json: { run_in_background: true } });
+        showToast("Перезапускаем с упавшего шага...");
+        startPolling(state.currentTaskId);
+      } catch (err) {
+        showToast("Ошибка resume: " + err.message);
+      }
+    });
+
+    document.getElementById("inline-approve-btn").addEventListener("click", () => {
+      if (state.currentPendingAction) decideAction(state.currentPendingAction.id, "approve");
+    });
+    document.getElementById("inline-reject-btn").addEventListener("click", () => {
+      if (state.currentPendingAction) decideAction(state.currentPendingAction.id, "reject");
+    });
+
+    document.getElementById("company-select").addEventListener("change", (e) => {
+      state.apiKey = e.target.value;
+      persistCompanies();
+      refreshAllForActiveCompany();
+    });
+
+    document.getElementById("copy-active-key").addEventListener("click", async () => {
+      try {
+        await navigator.clipboard.writeText(state.apiKey);
+        showToast("X-API-Key скопирован!");
+      } catch {
+        showToast("Ключ: " + state.apiKey);
+      }
+    });
+
+    // Create Company Modal (NO Email required!)
+    const coModal = document.getElementById("company-modal");
+    document.getElementById("open-company-modal").onclick = () => {
+      document.getElementById("new-co-result").classList.add("hidden");
+      coModal.classList.add("open");
+      document.getElementById("new-co-name").focus();
+    };
+    document.getElementById("close-company-modal").onclick = () => coModal.classList.remove("open");
+    document.getElementById("cancel-company-modal").onclick = () => coModal.classList.remove("open");
+
+    document.getElementById("company-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const name = document.getElementById("new-co-name").value.trim();
+      const industry = document.getElementById("new-co-industry").value.trim();
+      let slug = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48);
+      if (slug.length < 2) slug = "company-" + Math.random().toString(36).slice(2, 7);
+
+      const submitBtn = document.getElementById("submit-company-btn");
+      submitBtn.disabled = true;
+      try {
+        const created = await apiFetch("/tenants", {
+          method: "POST",
+          skipAuth: true,
+          json: {
+            name,
+            slug,
+            settings_json: industry ? { industry } : {}
+          }
+        });
+        const newKey = created.users[0].api_key;
+        state.companies.unshift({ name: created.name, slug: created.slug, apiKey: newKey });
+        state.apiKey = newKey;
+        persistCompanies();
+        renderCompanySelect();
+
+        const resBox = document.getElementById("new-co-result");
+        resBox.innerHTML = `
+          <div style="color:var(--success);font-weight:700;font-size:13px">Компания создана! Сохраните ваш X-API-Key:</div>
+          <div class="key-box mono">${esc(newKey)}</div>
+        `;
+        resBox.classList.remove("hidden");
+        document.getElementById("new-co-name").value = "";
+        document.getElementById("new-co-industry").value = "";
+        showToast(`Компания «${created.name}» создана!`);
+        await refreshAllForActiveCompany();
+      } catch (err) {
+        showToast("Ошибка создания компании: " + err.message);
+      } finally {
+        submitBtn.disabled = false;
+      }
+    });
+
+    // Manual API Key Modal
+    const keyModal = document.getElementById("key-modal");
+    document.getElementById("open-key-modal").onclick = () => {
+      keyModal.classList.add("open");
+      document.getElementById("manual-api-key").focus();
+    };
+    document.getElementById("close-key-modal").onclick = () => keyModal.classList.remove("open");
+    document.getElementById("cancel-key-modal").onclick = () => keyModal.classList.remove("open");
+    document.getElementById("key-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const key = document.getElementById("manual-api-key").value.trim();
+      if (!key) return;
+      state.apiKey = key;
+      persistCompanies();
+      keyModal.classList.remove("open");
+      document.getElementById("manual-api-key").value = "";
+      await refreshAllForActiveCompany();
+    });
+
+    // CRM sub-tabs & manual add lead
+    document.getElementById("crm-sub-leads").onclick = () => {
+      document.getElementById("crm-leads-view").classList.remove("hidden");
+      document.getElementById("crm-deals-view").classList.add("hidden");
+      document.getElementById("crm-sub-leads").classList.add("active");
+      document.getElementById("crm-sub-deals").classList.remove("active");
+    };
+    document.getElementById("crm-sub-deals").onclick = () => {
+      document.getElementById("crm-leads-view").classList.add("hidden");
+      document.getElementById("crm-deals-view").classList.remove("hidden");
+      document.getElementById("crm-sub-deals").classList.add("active");
+      document.getElementById("crm-sub-leads").classList.remove("active");
+    };
+    document.getElementById("refresh-crm-btn").onclick = loadCRM;
+    document.getElementById("toggle-add-lead").onclick = () => document.getElementById("add-lead-form").classList.toggle("hidden");
+    document.getElementById("cancel-add-lead").onclick = () => document.getElementById("add-lead-form").classList.add("hidden");
+    document.getElementById("add-lead-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        await apiFetch("/crm/leads", {
+          method: "POST",
+          json: {
+            company_name: document.getElementById("lead-name").value.trim(),
+            industry: document.getElementById("lead-industry").value.trim() || null,
+            phone: document.getElementById("lead-phone").value.trim() || null,
+            website: document.getElementById("lead-website").value.trim() || null,
+            source: "manual_ui"
+          }
+        });
+        e.target.reset();
+        e.target.classList.add("hidden");
+        showToast("Лид добавлен в CRM");
+        loadCRM();
+      } catch (err) {
+        showToast("Ошибка: " + err.message);
+      }
+    });
+
+    // RAG query & document upload
+    document.getElementById("rag-ask-btn").addEventListener("click", async () => {
+      const q = document.getElementById("rag-input").value.trim();
+      if (!q) return;
+      const btn = document.getElementById("rag-ask-btn");
+      btn.disabled = true;
+      const forceLocal = document.getElementById("rag-force-local").checked;
+      try {
+        const res = await apiFetch("/rag/query", {
+          method: "POST",
+          json: {
+            question: q,
+            session_id: "ui-rag-session",
+            top_k: 4,
+            force_local_model: forceLocal,
+            local_model: forceLocal ? state.localModelName : null
+          }
+        });
+        const cites = (res.citations || []).map(c => `<div style="font-size:12px;color:var(--link)">📎 ${esc(c.title)} (${esc(c.source)} · score ${Number(c.score || 0).toFixed(2)})</div>`).join("");
+        const box = document.getElementById("rag-answer-box");
+        box.innerHTML = `
+          <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px">
+            <strong>Ответ RAG</strong>
+            <span class="mono muted">${esc(res.provider)} · ${esc(res.model_name)}</span>
+          </div>
+          <div style="white-space:pre-wrap;margin-top:6px">${esc(res.answer)}</div>
+          ${cites ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border-soft)">${cites}</div>` : `<div class="muted" style="font-size:12px;margin-top:6px">Источники не найдены — загрузите документы компании в панель справа.</div>`}
+        `;
+        box.classList.remove("hidden");
+      } catch (err) {
+        showToast("Ошибка RAG: " + err.message);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    document.getElementById("toggle-doc-form").onclick = () => document.getElementById("doc-add-form").classList.toggle("hidden");
+    document.getElementById("cancel-doc-form").onclick = () => document.getElementById("doc-add-form").classList.add("hidden");
+    document.getElementById("doc-add-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const title = document.getElementById("doc-title").value.trim();
+      const content = document.getElementById("doc-content").value.trim();
+      const fileInput = document.getElementById("doc-file");
+      try {
+        if (fileInput.files && fileInput.files[0]) {
+          const fd = new FormData();
+          fd.append("file", fileInput.files[0]);
+          if (title) fd.append("title", title);
+          await apiFetch("/rag/documents/upload", { method: "POST", body: fd });
+        } else {
+          if (!content) { showToast("Вставьте текст или выберите файл"); return; }
+          await apiFetch("/rag/documents", { method: "POST", json: { title, content, source: "ui_manual" } });
+        }
+        e.target.reset();
+        e.target.classList.add("hidden");
+        showToast("Документ загружен и проиндексирован в pgvector!");
+        loadDocuments();
+      } catch (err) {
+        showToast("Ошибка загрузки: " + err.message);
+      }
+    });
+
+    // Router mode buttons
+    async function switchMode(mode) {
+      try {
+        await apiFetch("/routing-configs/mode", {
+          method: "POST",
+          json: { mode, local_model: state.localModelName }
+        });
+        showToast(mode === "force_local" ? `Включена локальная модель (${state.localModelName})` : "Включён режим Cloud-First");
+        loadRouterStatus();
+      } catch (err) {
+        showToast("Ошибка переключения: " + err.message);
+      }
+    }
+    document.getElementById("mode-cloud").onclick = () => switchMode("cloud_first");
+    document.getElementById("mode-local").onclick = () => switchMode("force_local");
+
+    // Boot
+    (async function init() {
+      loadSavedCompanies();
+      renderCompanySelect();
+      await loadHealth();
+      await refreshAllForActiveCompany();
+    })();
+  </script>
+</body>
+</html>

@@ -207,7 +207,7 @@ async def test_postgres_rls_enforced_without_where_clause_and_pgvector_native_ty
     nordic_id = test_env["seed"]["tenants"]["nordic-saas"]
 
     async with db_manager.engine.begin() as conn:
-        # Ensure non-superuser role exists (superusers bypass RLS by PostgreSQL design)
+        # Ensure non-superuser role exists (asyncpg requires one SQL command per prepared statement)
         await conn.execute(
             text(
                 """
@@ -217,11 +217,13 @@ async def test_postgres_rls_enforced_without_where_clause_and_pgvector_native_ty
                         CREATE ROLE agent_app_test NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
                     END IF;
                 END
-                $$;
-                GRANT USAGE ON SCHEMA public TO agent_app_test;
-                GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO agent_app_test;
+                $$
                 """
             )
+        )
+        await conn.execute(text("GRANT USAGE ON SCHEMA public TO agent_app_test"))
+        await conn.execute(
+            text("GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO agent_app_test")
         )
         # Verify native pgvector column type on document_chunks.embedding
         col_type = (
@@ -262,13 +264,12 @@ async def test_tenant_provisioning_api_and_complete_isolation(test_env):
     """Self-service POST /tenants works without another company's API key and provisions an isolated tenant."""
     client = test_env["client"]
 
-    # 1. Self-service registration WITHOUT any X-API-Key header -> 201 Created
+    # 1. Self-service registration WITHOUT X-API-Key and WITHOUT admin_email -> 201 Created
     created = await client.post(
         "/tenants",
         json={
             "name": "Electro Armenia LLC",
             "slug": "electro-armenia",
-            "admin_email": "admin@electro-armenia.am",
             "admin_full_name": "Valerius Admin",
             "create_manager_user": True,
             "settings_json": {"industry": "Electrical & Hardware", "country": "Armenia"},
@@ -277,6 +278,7 @@ async def test_tenant_provisioning_api_and_complete_isolation(test_env):
     assert created.status_code == 201
     body = created.json()
     assert body["slug"] == "electro-armenia"
+    assert body["users"][0]["email"] == "admin@electro-armenia.local"
     assert len(body["users"]) == 2
     new_admin_key = body["users"][0]["api_key"]
     new_mgr_key = body["users"][1]["api_key"]
@@ -327,7 +329,13 @@ async def test_tenant_provisioning_api_and_complete_isolation(test_env):
     # Keys must be masked in list endpoint
     assert all("..." in u["api_key_masked"] for u in users_list.json())
 
-    # 5. Swagger /docs exposes the Create Company button + window.ui auto-authorization hook
+    # 5. Frontend UI on / and Swagger UI on /docs both render cleanly
+    ui_resp = await client.get("/")
+    assert ui_resp.status_code == 200
+    assert "Universal AI Agent Engine" in ui_resp.text
+    assert "Запустить AI-агентов" in ui_resp.text
+    assert "qwen3.5:4b" in ui_resp.text
+
     docs = await client.get("/docs")
     assert docs.status_code == 200
     assert "Create Company" in docs.text

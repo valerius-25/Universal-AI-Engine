@@ -139,10 +139,6 @@ TENANT_WIDGET_SNIPPET = """
           <input id="tm-slug" type="text" required placeholder="electro-armenia" />
         </div>
         <div class="tm-field">
-          <label for="tm-email">Admin Email *</label>
-          <input id="tm-email" type="email" required placeholder="admin@electro-armenia.am" />
-        </div>
-        <div class="tm-field">
           <label for="tm-industry">Industry (optional)</label>
           <input id="tm-industry" type="text" placeholder="Electrical &amp; Hardware" />
         </div>
@@ -166,7 +162,6 @@ TENANT_WIDGET_SNIPPET = """
   const form = document.getElementById("tm-form");
   const nameInput = document.getElementById("tm-name");
   const slugInput = document.getElementById("tm-slug");
-  const emailInput = document.getElementById("tm-email");
   const industryInput = document.getElementById("tm-industry");
   const keyInput = document.getElementById("tm-key");
   const resultBox = document.getElementById("tm-result");
@@ -222,7 +217,6 @@ TENANT_WIDGET_SNIPPET = """
       const payload = {
         name: nameInput.value.trim(),
         slug: slugInput.value.trim(),
-        admin_email: emailInput.value.trim(),
         settings_json: industryInput.value.trim() ? { industry: industryInput.value.trim() } : {},
       };
       if (keyInput.value.trim()) payload.admin_api_key = keyInput.value.trim();

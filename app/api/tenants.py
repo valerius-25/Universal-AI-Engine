@@ -52,7 +52,13 @@ def _mask_api_key(key: str) -> str:
 class TenantCreateRequest(BaseModel):
     name: str = Field(..., min_length=2, max_length=200, examples=["Electro Armenia LLC"])
     slug: str = Field(..., min_length=2, max_length=63, examples=["electro-armenia"])
-    admin_email: str = Field(..., min_length=5, max_length=255, examples=["admin@electro-armenia.am"])
+    admin_email: str | None = Field(
+        default=None,
+        min_length=5,
+        max_length=255,
+        examples=["admin@electro-armenia.am"],
+        description="Optional admin email. Auto-generated as admin@{slug}.local if omitted.",
+    )
     admin_full_name: str = Field(default="Tenant Admin", min_length=1, max_length=200)
     admin_api_key: str | None = Field(
         default=None,
@@ -172,9 +178,14 @@ async def create_tenant(
     # Bind PostgreSQL RLS context to the newly created tenant so its audit_log insert succeeds cleanly
     await set_db_tenant_context(session, tenant.id)
 
+    admin_email = (
+        payload.admin_email.strip().lower()
+        if payload.admin_email and payload.admin_email.strip()
+        else f"admin@{payload.slug}.local"
+    )
     admin_user = User(
         tenant_id=tenant.id,
-        email=payload.admin_email.strip().lower(),
+        email=admin_email,
         full_name=payload.admin_full_name.strip(),
         role="admin",
         api_key=admin_key,
