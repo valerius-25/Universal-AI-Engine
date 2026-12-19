@@ -332,8 +332,8 @@ async def test_tenant_provisioning_api_and_complete_isolation(test_env):
     # 5. Frontend UI on / and Swagger UI on /docs both render cleanly
     ui_resp = await client.get("/")
     assert ui_resp.status_code == 200
-    assert "Universal AI Agent Engine" in ui_resp.text
-    assert "Запустить AI-агентов" in ui_resp.text
+    assert "AI-помощник" in ui_resp.text
+    assert "Object.values(rawByModel)" in ui_resp.text
     assert "qwen3.5:4b" in ui_resp.text
 
     docs = await client.get("/docs")

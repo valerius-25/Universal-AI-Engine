@@ -115,6 +115,26 @@ def _hybrid_rerank(query: str, candidates: list[RetrievedChunk], top_k: int) -> 
     return reranked[:top_k]
 
 
+DEMO_TENANT_SLUGS = {"acme-dental", "nordic-saas"}
+
+PLATFORM_USER_GUIDE = """PLATFORM USER GUIDE (AI Business Studio / Universal AI Agent Engine):
+1. Personal Company Key (X-API-Key) & Creating Your Own Company:
+   - Each company works in its own strictly isolated workspace (its own CRM clients, deals, knowledge base documents, and chat history — other companies never see your data).
+   - The access key (X-API-Key) identifies your company and unlocks only your workspace.
+   - How to create your own company: click "＋ Новая компания" (Create Company) in the left sidebar -> enter your company name and industry (no email or existing key needed) -> the system creates a clean workspace and gives you your personal access key. Save this key to log in again via "🔑 Ключ".
+2. Main Sections of the App:
+   - "💬 AI-помощник" (AI Assistant): ChatGPT-style chat in Armenian, Russian, or English. Answers questions based on your company's uploaded documents with source citations, and helps you navigate the platform.
+   - "📚 База знаний" (Knowledge Base / RAG): Upload your company's price lists, delivery terms, warranty rules, or FAQ (paste text or upload .pdf / .txt / .md / .csv / .json files). The AI Assistant immediately uses these documents for accurate answers.
+   - "🚀 Поиск и задачи" (Search & Tasks):
+     * "Найти клиентов → Оценить": finds real B2B companies (with websites and contacts), checks against your CRM, evaluates deal fit, and proposes deals.
+     * "Аналитика продаж": calculates real won revenue, stalled deals, and growth points.
+     * "Полный аудит и новые клиенты": runs sales analytics and lead search in parallel, then builds an action plan.
+   - "⏳ Ожидают решения" (Approvals / Human-in-the-Loop): AI never bulk-adds leads or creates deals without your permission — you review and click Approve or Reject here (or directly under the task).
+   - "📋 Клиенты и Сделки" (CRM): View and manage your company's leads (with clickable websites) and deals, or add clients manually.
+   - "⚙️ Настройки ИИ" (AI Settings & Telemetry): Switch between Cloud models (with automatic failover) and the local model (e.g. qwen3.5:4b), and view real token, time, and cost statistics.
+"""
+
+
 class RAGService:
     def __init__(
         self,
@@ -293,6 +313,7 @@ class RAGService:
         top_k: int | None = None,
         force_local: bool = False,
         local_model_override: str | None = None,
+        tenant_slug: str | None = None,
     ) -> dict[str, Any]:
         chunks = await self.search_chunks(
             session, tenant_id=tenant_id, query=question, top_k=top_k
@@ -304,14 +325,31 @@ class RAGService:
             for i, c in enumerate(chunks)
         ) or "No matching documents found in tenant knowledge base."
 
+        demo_note = ""
+        if tenant_slug in DEMO_TENANT_SLUGS:
+            demo_note = (
+                f"\nCURRENT WORKSPACE NOTE: The user is currently signed in with the built-in DEMO workspace "
+                f"('{tenant_slug}'). When they ask how to use the system or who you are, do NOT introduce yourself "
+                f"as if they belong to that demo company — instead explain that '{tenant_slug}' is a demo workspace, "
+                f"explain why each business needs its own access key (X-API-Key) for complete data isolation, and "
+                f"guide them to click '＋ Новая компания' in the left sidebar to create their own company and key.\n"
+            )
+
         messages: list[dict[str, str]] = [
             {
                 "role": "system",
                 "content": (
-                    "You are a tenant-isolated enterprise assistant fluent in Armenian (հայերեն), Russian, and English. "
+                    "You are the AI Business Studio Assistant fluent in Armenian (հայերեն), Russian, and English. "
                     "Always reply in the exact same language as the user's question (use accurate, natural Armenian "
-                    "when asked in Armenian). Answer strictly using the retrieved knowledge base sources below and "
-                    "cite source titles when applicable.\n\n"
+                    "when asked in Armenian).\n"
+                    "- When the user asks how to use this platform, what features/sections exist, what the access key "
+                    "is for, or how to get started, give a clear, friendly step-by-step guide using the PLATFORM USER GUIDE below.\n"
+                    "- When the user asks business-specific questions (prices, products, warranties, SLA, troubleshooting, "
+                    "company rules), answer STRICTLY from the retrieved KNOWLEDGE BASE sources below and cite source titles. "
+                    "If the knowledge base has no relevant info, honestly say so and suggest uploading company documents "
+                    "in '📚 База знаний'.\n"
+                    f"{demo_note}\n"
+                    f"{PLATFORM_USER_GUIDE}\n"
                     f"KNOWLEDGE BASE:\n{context_block}"
                 ),
             }
@@ -333,6 +371,9 @@ class RAGService:
         )
 
         citations = [c.to_citation() for c in chunks]
+        estimated_cost = llm_router.estimate_cost(
+            resp.provider, resp.model_name, resp.input_tokens, resp.output_tokens
+        )
         await self.save_message(
             session,
             tenant_id=tenant_id,
@@ -348,7 +389,16 @@ class RAGService:
             role="assistant",
             content=resp.content,
             task_id=task_id,
-            metadata={"citations": citations, "provider": resp.provider, "model": resp.model_name},
+            metadata={
+                "citations": citations,
+                "provider": resp.provider,
+                "model": resp.model_name,
+                "input_tokens": resp.input_tokens,
+                "output_tokens": resp.output_tokens,
+                "total_tokens": resp.total_tokens,
+                "execution_time_ms": resp.execution_time_ms,
+                "estimated_cost": estimated_cost,
+            },
         )
         return {
             "session_id": session_id,
@@ -357,6 +407,11 @@ class RAGService:
             "citations": citations,
             "provider": resp.provider,
             "model_name": resp.model_name,
+            "input_tokens": resp.input_tokens,
+            "output_tokens": resp.output_tokens,
+            "total_tokens": resp.total_tokens,
+            "execution_time_ms": resp.execution_time_ms,
+            "estimated_cost": estimated_cost,
         }
 
 

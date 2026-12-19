@@ -3,21 +3,21 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Universal AI Agent Engine</title>
+  <title>AI Business Assistant</title>
   <style>
     :root {
       --bg: #0b0d12;
       --sidebar: #0e1118;
       --card: #12161f;
       --card-2: #161b26;
-      --border: #252c3b;
-      --border-soft: #1d2330;
+      --border: #242b3a;
+      --border-soft: #1c2230;
       --fg: #e6edf3;
       --muted: #8b949e;
       --primary: #2f81f7;
       --primary-hover: #388bfd;
       --primary-fg: #ffffff;
-      --accent: #1d2636;
+      --accent: #1c2536;
       --link: #58a6ff;
       --success: #3fb950;
       --success-bg: rgba(63, 185, 80, 0.12);
@@ -36,7 +36,7 @@
       color: var(--fg);
       font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
       font-size: 14px;
-      line-height: 1.45;
+      line-height: 1.48;
       -webkit-font-smoothing: antialiased;
     }
     a { color: var(--link); text-decoration: none; }
@@ -45,7 +45,7 @@
 
     .layout { display: flex; min-height: 100vh; }
     .sidebar {
-      width: 272px;
+      width: 268px;
       flex-shrink: 0;
       background: var(--sidebar);
       border-right: 1px solid var(--border);
@@ -55,13 +55,13 @@
     .sidebar-section { padding: 16px; border-bottom: 1px solid var(--border); }
     .brand { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
     .brand-logo {
-      width: 34px; height: 34px; border-radius: 9px;
+      width: 34px; height: 34px; border-radius: 10px;
       background: linear-gradient(135deg, #2f81f7 0%, #8957e5 100%);
       color: #fff; font-weight: 800; font-size: 14px;
       display: flex; align-items: center; justify-content: center; flex-shrink: 0;
     }
     .brand-title { font-weight: 700; font-size: 14px; }
-    .brand-sub { font-size: 12px; color: var(--muted); }
+    .brand-sub { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
     .field-label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 5px; font-weight: 500; }
     .input, .select, .textarea {
@@ -69,45 +69,45 @@
       background: var(--bg);
       color: var(--fg);
       border: 1px solid var(--border);
-      border-radius: 8px;
-      padding: 8px 11px;
+      border-radius: 9px;
+      padding: 9px 12px;
       font-size: 13px;
       outline: none;
       transition: border-color 0.15s;
     }
     .input:focus, .select:focus, .textarea:focus { border-color: var(--primary); }
-    .textarea { resize: vertical; line-height: 1.5; min-height: 104px; }
+    .textarea { resize: vertical; line-height: 1.5; min-height: 106px; }
 
     .btn {
       display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-      padding: 8px 13px; border-radius: 8px; font-size: 13px; font-weight: 600;
+      padding: 8px 13px; border-radius: 9px; font-size: 13px; font-weight: 600;
       border: 1px solid var(--border); background: var(--card-2); color: var(--fg);
       cursor: pointer; transition: background 0.15s, border-color 0.15s, opacity 0.15s;
     }
     .btn:hover:not(:disabled) { background: var(--accent); border-color: #364156; }
-    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
     .btn-primary { background: var(--primary); border-color: var(--primary); color: var(--primary-fg); }
     .btn-primary:hover:not(:disabled) { background: var(--primary-hover); border-color: var(--primary-hover); }
     .btn-success { background: #238636; border-color: #2ea043; color: #fff; }
     .btn-success:hover:not(:disabled) { background: #2ea043; }
     .btn-danger { background: var(--error-bg); border-color: var(--error); color: #ff7b72; }
-    .btn-sm { padding: 5px 10px; font-size: 12px; }
-    .btn-block { width: 100%; }
+    .btn-sm { padding: 6px 10px; font-size: 12px; }
 
     .company-actions { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 8px; }
 
     .nav { padding: 10px; display: flex; flex-direction: column; gap: 4px; }
     .nav-btn {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid transparent;
+      width: 100%; padding: 10px 12px; border-radius: 9px; border: 1px solid transparent;
       background: transparent; color: var(--muted); font-size: 13px; font-weight: 500;
       cursor: pointer; text-align: left; transition: background 0.15s, color 0.15s;
     }
     .nav-btn:hover { background: var(--card); color: var(--fg); }
     .nav-btn.active { background: var(--accent); color: var(--fg); font-weight: 600; border-color: #2b3850; }
     .nav-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+
     .badge {
-      display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+      display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 999px;
       font-size: 12px; font-weight: 600; background: var(--accent); color: var(--fg);
     }
     .badge-warn { background: var(--warning); color: #0b0d12; font-weight: 700; }
@@ -116,15 +116,15 @@
     .badge-local { background: var(--local-bg); color: var(--local); border: 1px solid rgba(188,140,255,0.35); }
     .badge-info { background: rgba(47,129,247,0.14); color: var(--link); border: 1px solid rgba(88,166,255,0.35); }
 
-    .sidebar-footer { margin-top: auto; padding: 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 10px; }
-    .status-box { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 11px; font-size: 12px; display: flex; flex-direction: column; gap: 5px; }
+    .sidebar-footer { margin-top: auto; padding: 14px; border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: 8px; }
+    .status-box { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 11px; font-size: 12px; display: flex; flex-direction: column; gap: 6px; }
     .status-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
     .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
 
-    .main { flex: 1; min-width: 0; padding: 22px 26px; display: flex; flex-direction: column; gap: 18px; }
+    .main { flex: 1; min-width: 0; padding: 20px 26px; display: flex; flex-direction: column; gap: 16px; }
     .page-header {
-      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
-      padding-bottom: 14px; border-bottom: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px;
+      padding-bottom: 12px; border-bottom: 1px solid var(--border);
     }
     .page-title { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
     .page-sub { margin: 3px 0 0; font-size: 13px; color: var(--muted); }
@@ -136,7 +136,170 @@
       display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700;
     }
 
-    .preset-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+    /* ChatGPT-style AI Assistant */
+    .chat-shell {
+      display: flex;
+      flex-direction: column;
+      height: calc(100vh - 135px);
+      min-height: 460px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      overflow: hidden;
+    }
+    .chat-topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 16px;
+      background: var(--card-2);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .chat-messages {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+    .chat-empty {
+      margin: auto;
+      max-width: 520px;
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+      padding: 20px 10px;
+    }
+    .chat-empty-icon {
+      width: 48px; height: 48px; border-radius: 14px;
+      background: linear-gradient(135deg, #2f81f7 0%, #8957e5 100%);
+      color: #fff; font-size: 22px;
+      display: flex; align-items: center; justify-content: center;
+    }
+    .msg-row { display: flex; gap: 10px; max-width: 820px; width: 100%; }
+    .msg-row.user { margin-left: auto; justify-content: flex-end; }
+    .msg-row.assistant { margin-right: auto; justify-content: flex-start; }
+    .msg-avatar {
+      width: 30px; height: 30px; border-radius: 9px; flex-shrink: 0;
+      background: linear-gradient(135deg, #2f81f7 0%, #8957e5 100%);
+      color: #fff; font-size: 12px; font-weight: 800;
+      display: flex; align-items: center; justify-content: center;
+      margin-top: 2px;
+    }
+    .msg-bubble {
+      padding: 12px 15px;
+      border-radius: 14px;
+      font-size: 14px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg-row.user .msg-bubble {
+      background: var(--primary);
+      color: #fff;
+      border-bottom-right-radius: 4px;
+      max-width: 78%;
+    }
+    .msg-row.assistant .msg-bubble {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      color: var(--fg);
+      border-bottom-left-radius: 4px;
+      flex: 1;
+      white-space: normal;
+    }
+    .md-content > :first-child { margin-top: 0; }
+    .md-content > :last-child { margin-bottom: 0; }
+    .md-content p { margin: 0 0 8px; }
+    .md-content h3 { margin: 12px 0 6px; font-size: 15px; font-weight: 700; color: var(--fg); }
+    .md-content h4 { margin: 10px 0 5px; font-size: 14px; font-weight: 700; color: var(--fg); }
+    .md-content ul, .md-content ol { margin: 4px 0 10px; padding-left: 20px; }
+    .md-content li { margin: 3px 0; }
+    .md-content code {
+      background: var(--card-2);
+      border: 1px solid var(--border-soft);
+      border-radius: 5px;
+      padding: 1px 5px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      color: #a5d6ff;
+    }
+    .md-content pre {
+      background: #080a0f;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      overflow-x: auto;
+      margin: 8px 0;
+    }
+    .md-content pre code { background: transparent; border: none; padding: 0; color: var(--fg); }
+    .md-content hr { border: none; border-top: 1px solid var(--border-soft); margin: 10px 0; }
+    .md-content strong { color: #f0f6fc; font-weight: 700; }
+    .msg-cites {
+      margin-top: 10px;
+      padding-top: 8px;
+      border-top: 1px solid var(--border-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 12px;
+    }
+    .msg-meta {
+      margin-top: 8px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .chat-composer-wrap {
+      padding: 12px 16px 14px;
+      background: var(--card-2);
+      border-top: 1px solid var(--border);
+    }
+    .chat-composer {
+      display: flex;
+      align-items: flex-end;
+      gap: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 10px 8px 14px;
+      transition: border-color 0.15s;
+    }
+    .chat-composer:focus-within { border-color: var(--primary); }
+    .chat-composer textarea {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--fg);
+      font-size: 14px;
+      line-height: 1.45;
+      resize: none;
+      outline: none;
+      min-height: 28px;
+      max-height: 140px;
+      padding: 4px 0;
+    }
+    .chat-hint {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+
+    /* Tasks / Scenarios */
+    .preset-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
     .preset-card {
       text-align: left; padding: 14px; border-radius: 12px;
       background: var(--card); border: 1px solid var(--border); color: var(--fg);
@@ -156,6 +319,7 @@
     .check-label { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; }
     .check-label input { accent-color: var(--primary); width: 15px; height: 15px; }
 
+    /* Colored Real Telemetry */
     .telemetry-wrap { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
     .telemetry-pill {
       display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px;
@@ -185,7 +349,7 @@
     @keyframes pulse { 0%,100% { opacity: 0.35; } 50% { opacity: 1; } }
 
     .hitl-banner {
-      margin-top: 12px; padding: 14px; border-radius: 10px;
+      margin-top: 10px; padding: 14px; border-radius: 10px;
       background: var(--bg); border: 2px solid var(--warning);
       display: flex; flex-direction: column; gap: 10px;
     }
@@ -208,11 +372,9 @@
     }
     .subtab.active { background: var(--primary); color: #fff; }
 
-    .rag-grid { display: grid; grid-template-columns: 2fr 1fr; gap: 16px; }
     .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
     .kpi-card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
     .kpi-val { font-size: 22px; font-weight: 800; margin-top: 4px; }
-
     .provider-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
     .provider-card { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 13px; display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
     .provider-card.active { border-color: var(--primary); }
@@ -247,7 +409,6 @@
 
     @media (max-width: 1100px) {
       .preset-grid, .provider-grid, .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .rag-grid { grid-template-columns: 1fr; }
     }
     @media (max-width: 820px) {
       .layout { flex-direction: column; }
@@ -255,7 +416,8 @@
       .nav { flex-direction: row; overflow-x: auto; white-space: nowrap; }
       .nav-btn { width: auto; }
       .sidebar-footer { display: none; }
-      .main { padding: 16px; }
+      .main { padding: 14px; }
+      .chat-shell { height: calc(100vh - 210px); }
       .form-grid, .preset-grid, .provider-grid, .kpi-grid { grid-template-columns: 1fr; }
       .dag-flow { flex-direction: column; }
       .dag-arrow { transform: rotate(90deg); }
@@ -270,35 +432,38 @@
         <div class="brand">
           <div class="brand-logo">AI</div>
           <div style="min-width:0">
-            <div class="brand-title">Universal AI Engine</div>
-            <div class="brand-sub" id="active-role-sub">Загрузка...</div>
+            <div class="brand-title">AI Business Studio</div>
+            <div class="brand-sub" id="active-company-sub">Загрузка...</div>
           </div>
         </div>
 
-        <label class="field-label" for="company-select">Активная компания</label>
+        <label class="field-label" for="company-select">Ваша компания</label>
         <select id="company-select" class="select"></select>
         <div class="company-actions">
-          <button id="open-company-modal" type="button" class="btn btn-sm">＋ Создать компанию</button>
-          <button id="open-key-modal" type="button" class="btn btn-sm" title="Войти по существующему X-API-Key">🔑 Ключ</button>
+          <button id="open-company-modal" type="button" class="btn btn-sm">＋ Новая компания</button>
+          <button id="open-key-modal" type="button" class="btn btn-sm" title="Войти по ключу доступа">🔑 Ключ</button>
         </div>
       </div>
 
       <nav class="nav">
-        <button data-tab="launcher" class="nav-btn active">
-          <span class="nav-left"><span>🚀</span><span>Запустить задачу</span></span>
+        <button data-tab="assistant" class="nav-btn active">
+          <span class="nav-left"><span>💬</span><span>AI-помощник</span></span>
+        </button>
+        <button data-tab="tasks" class="nav-btn">
+          <span class="nav-left"><span>🚀</span><span>Поиск и задачи</span></span>
         </button>
         <button data-tab="approvals" class="nav-btn">
-          <span class="nav-left"><span>⏳</span><span>Подтверждения</span></span>
+          <span class="nav-left"><span>⏳</span><span>Ожидают решения</span></span>
           <span id="nav-hitl-badge" class="badge badge-warn hidden">0</span>
         </button>
         <button data-tab="crm" class="nav-btn">
-          <span class="nav-left"><span>📋</span><span>CRM: Лиды и Сделки</span></span>
+          <span class="nav-left"><span>📋</span><span>Клиенты и Сделки</span></span>
         </button>
-        <button data-tab="rag" class="nav-btn">
-          <span class="nav-left"><span>📚</span><span>База знаний (RAG)</span></span>
+        <button data-tab="knowledge" class="nav-btn">
+          <span class="nav-left"><span>📚</span><span>База знаний</span></span>
         </button>
-        <button data-tab="router" class="nav-btn">
-          <span class="nav-left"><span>🧠</span><span>Модели и токены</span></span>
+        <button data-tab="settings" class="nav-btn">
+          <span class="nav-left"><span>⚙️</span><span>Настройки ИИ</span></span>
         </button>
       </nav>
 
@@ -306,18 +471,14 @@
         <div class="status-box">
           <div class="status-row">
             <span class="muted">Режим ИИ</span>
-            <span id="sidebar-mode-pill" class="badge badge-ok">Cloud-First</span>
+            <span id="sidebar-mode-pill" class="badge badge-ok">Облако</span>
           </div>
           <div class="status-row">
-            <span class="muted">Тенант</span>
-            <span id="sidebar-slug" class="mono">—</span>
-          </div>
-          <div class="status-row">
-            <span class="muted">API-ключ</span>
-            <button id="copy-active-key" type="button" class="btn btn-sm" style="padding:2px 7px;font-size:11px">Копировать</button>
+            <span class="muted">Ключ доступа</span>
+            <button id="copy-active-key" type="button" class="btn btn-sm" style="padding:2px 8px;font-size:11px">Копировать</button>
           </div>
         </div>
-        <a href="/docs" class="btn btn-sm btn-block" style="text-decoration:none">⚙️ Swagger REST API (/docs)</a>
+        <a href="/docs" class="muted" style="font-size:11px;text-align:center">Документация API</a>
       </div>
     </aside>
 
@@ -325,63 +486,89 @@
     <main class="main">
       <header class="page-header">
         <div>
-          <h1 id="page-title" class="page-title">Запустить AI-сценарий</h1>
-          <p id="page-subtitle" class="page-sub">Выберите готовую задачу, опишите цель обычным языком и нажмите «Запустить».</p>
+          <h1 id="page-title" class="page-title">AI-помощник</h1>
+          <p id="page-subtitle" class="page-sub">Задавайте вопросы на армянском, русском или английском — помощник отвечает по базе знаний вашей компании.</p>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <span id="tenant-pill" class="badge badge-info">Подключение...</span>
-          <a href="/docs" class="btn btn-sm" style="text-decoration:none">Swagger /docs</a>
-        </div>
+        <span id="tenant-pill" class="badge badge-info">Подключение...</span>
       </header>
 
-      <!-- ==================== TAB 1: LAUNCHER ==================== -->
-      <section id="tab-launcher" class="tab-panel stack">
+      <!-- ==================== TAB 1: CHATGPT-STYLE AI ASSISTANT ==================== -->
+      <section id="tab-assistant" class="tab-panel">
+        <div class="chat-shell">
+          <div class="chat-topbar">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong style="font-size:13px">Диалог с AI-помощником</strong>
+              <span id="chat-docs-badge" class="badge">Документов в базе: 0</span>
+            </div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <button id="chat-goto-docs" type="button" class="btn btn-sm">📚 Загрузить документы</button>
+              <button id="chat-new-btn" type="button" class="btn btn-sm">＋ Новый чат</button>
+            </div>
+          </div>
+
+          <div id="chat-messages" class="chat-messages"></div>
+
+          <div class="chat-composer-wrap">
+            <div class="chat-composer">
+              <textarea id="chat-input" rows="1" placeholder="Спросите что угодно... (Enter — отправить, Shift+Enter — новая строка)"></textarea>
+              <button id="chat-send-btn" type="button" class="btn btn-primary btn-sm" style="padding:8px 14px;border-radius:10px">
+                ↑ Отправить
+              </button>
+            </div>
+            <div class="chat-hint">
+              <label class="check-label" style="font-size:12px;color:var(--fg)">
+                <input id="chat-force-local" type="checkbox" />
+                <span id="chat-local-label">🖥️ Ответить на локальной модели (qwen3.5:4b)</span>
+              </label>
+              <span>Чтобы ответы были точнее по вашему бизнесу, загрузите прайсы и FAQ в «Базу знаний».</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== TAB 2: SEARCH & TASKS ==================== -->
+      <section id="tab-tasks" class="tab-panel hidden stack">
         <div>
-          <div class="step-heading"><span class="step-num">1</span><span>Что нужно сделать?</span></div>
+          <div class="step-heading"><span class="step-num">1</span><span>Выберите действие</span></div>
           <div class="preset-grid">
             <button type="button" data-preset="lead_to_deal_pipeline" class="preset-card active">
               <div class="preset-top"><span style="font-size:18px">🔍</span><span class="badge">2 шага</span></div>
-              <div class="preset-name">Найти лидов → Сделка</div>
-              <div class="preset-desc">Поиск компаний в интернете, сверка с CRM и оценка продажником.</div>
-            </button>
-            <button type="button" data-preset="support_ticket_resolution" class="preset-card">
-              <div class="preset-top"><span style="font-size:18px">🎧</span><span class="badge">RAG + ТЗ</span></div>
-              <div class="preset-name">Ответ клиенту (Поддержка)</div>
-              <div class="preset-desc">Найти ответ в базе знаний с цитатами и оформить задачу.</div>
+              <div class="preset-name">Найти клиентов → Оценить</div>
+              <div class="preset-desc">Находит реальные компании с сайтами, сверяет с вашей базой и оценивает потенциал сделки.</div>
             </button>
             <button type="button" data-preset="sales_analytics_report" class="preset-card">
               <div class="preset-top"><span style="font-size:18px">📊</span><span class="badge">Отчёт</span></div>
               <div class="preset-name">Аналитика продаж</div>
-              <div class="preset-desc">Выручка (только won), зависшие сделки и точки роста.</div>
+              <div class="preset-desc">Считает реальную выручку, находит зависшие сделки и точки роста бизнеса.</div>
             </button>
             <button type="button" data-preset="growth_overview_parallel" class="preset-card">
-              <div class="preset-top"><span style="font-size:18px">⚡</span><span class="badge">Параллельно</span></div>
-              <div class="preset-name">Быстрый аудит (2 облака)</div>
-              <div class="preset-desc">Одновременно аналитика + поиск лидов → общий план продаж.</div>
+              <div class="preset-top"><span style="font-size:18px">⚡</span><span class="badge">Быстро</span></div>
+              <div class="preset-name">Полный аудит и новые клиенты</div>
+              <div class="preset-desc">Параллельно запускает анализ продаж и поиск новых компаний → готовый план действий.</div>
             </button>
           </div>
         </div>
 
         <div class="card">
-          <div class="step-heading"><span class="step-num">2</span><span>Параметры задачи (обычным языком, без JSON)</span></div>
+          <div class="step-heading"><span class="step-num">2</span><span>Опишите задачу</span></div>
 
           <div id="launcher-form-grid" class="form-grid">
             <div>
-              <label for="task-query" class="field-label" id="query-label" style="color:var(--fg);line-height:1.45">Кого или что ищем?</label>
-              <textarea id="task-query" rows="4" class="textarea" placeholder="Опишите задачу простыми словами на русском, армянском или английском..."></textarea>
+              <label for="task-query" class="field-label" id="query-label" style="color:var(--fg);line-height:1.45">Кого или что нужно найти?</label>
+              <textarea id="task-query" rows="4" class="textarea" placeholder="Например: Магазины электротоваров, стройматериалов и электромонтаж (розетки, выключатели, автоматы, УЗО) в Армении"></textarea>
             </div>
             <div id="search-side-fields" class="stack">
               <div>
                 <label for="task-city" class="field-label">Город или страна</label>
                 <input id="task-city" type="text" class="input" value="Armenia" placeholder="Ереван, Армения..." />
               </div>
-              <div style="display:grid;grid-template-columns:1fr 90px;gap:8px">
+              <div style="display:grid;grid-template-columns:1fr 88px;gap:8px">
                 <div>
                   <label for="task-industry" class="field-label">Отрасль (необяз.)</label>
                   <input id="task-industry" type="text" class="input" placeholder="Electrical & Hardware" />
                 </div>
                 <div>
-                  <label for="task-limit" class="field-label">Лимит</label>
+                  <label for="task-limit" class="field-label">Кол-во</label>
                   <input id="task-limit" type="number" min="1" max="30" value="5" class="input mono" />
                 </div>
               </div>
@@ -392,7 +579,7 @@
             <div class="checks">
               <label class="check-label" id="opt-save-wrap">
                 <input id="opt-save-crm" type="checkbox" checked />
-                <span>Сохранить лидов в CRM (с подтверждением)</span>
+                <span>Сохранить найденных клиентов (с подтверждением)</span>
               </label>
               <label class="check-label" id="opt-deal-wrap">
                 <input id="opt-propose-deal" type="checkbox" checked />
@@ -404,23 +591,24 @@
               </label>
             </div>
 
-            <button id="run-task-btn" type="button" class="btn btn-primary" style="padding:10px 20px;font-size:14px">
+            <button id="run-task-btn" type="button" class="btn btn-primary" style="padding:10px 22px;font-size:14px">
               <span>▶</span>
-              <span>Запустить AI-агентов</span>
+              <span>Запустить</span>
             </button>
           </div>
         </div>
 
-        <!-- Step 3: Live Execution, Colored Telemetry & DAG -->
+        <!-- Step 3: Live Progress + 100% REAL Telemetry -->
         <div class="card stack">
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <span class="step-heading" style="margin:0">Ход выполнения (DAG)</span>
+              <span class="step-heading" style="margin:0">Результат работы</span>
               <span id="exec-status-badge" class="badge">Готов к запуску</span>
-              <select id="recent-tasks-select" class="select" style="width:auto;max-width:240px;padding:4px 8px;font-size:12px">
-                <option value="">Последние задачи...</option>
+              <span id="live-stopwatch" class="badge badge-info mono hidden">⏱️ 0.0с</span>
+              <select id="recent-tasks-select" class="select" style="width:auto;max-width:230px;padding:4px 8px;font-size:12px">
+                <option value="">История запусков...</option>
               </select>
-              <button id="resume-task-btn" type="button" class="btn btn-sm btn-primary hidden">🔄 Продолжить (Resume)</button>
+              <button id="resume-task-btn" type="button" class="btn btn-sm btn-primary hidden">🔄 Продолжить</button>
             </div>
 
             <div class="telemetry-wrap mono">
@@ -441,11 +629,11 @@
 
           <div id="dag-visual" class="dag-flow"></div>
 
-          <!-- Inline HITL Action Banner -->
+          <!-- Inline Confirmation Banner -->
           <div id="inline-hitl-box" class="hitl-banner hidden">
             <div class="hitl-top">
               <div style="min-width:0;flex:1">
-                <div style="font-size:14px;font-weight:700" id="inline-hitl-title">⏸️ Требуется подтверждение</div>
+                <div style="font-size:14px;font-weight:700" id="inline-hitl-title">⏸️ Подтвердите действие</div>
                 <div class="muted" style="font-size:12px;margin-top:3px" id="inline-hitl-desc"></div>
               </div>
               <div style="display:flex;gap:8px;flex-shrink:0">
@@ -456,43 +644,43 @@
             <div id="inline-hitl-details" class="stack"></div>
           </div>
 
-          <!-- Results -->
+          <!-- Step Outputs -->
           <div id="exec-output" class="hidden stack" style="padding-top:12px;border-top:1px solid var(--border-soft)"></div>
         </div>
       </section>
 
-      <!-- ==================== TAB 2: APPROVALS (HITL) ==================== -->
+      <!-- ==================== TAB 3: APPROVALS ==================== -->
       <section id="tab-approvals" class="tab-panel hidden stack">
         <div class="card muted" style="font-size:13px">
-          AI-агенты <strong>не создают сделки и не загружают массово лидов без вашего согласия</strong>. Все важные действия сначала попадают сюда (Human-in-the-Loop).
+          Помощник <strong>не создаёт сделки и не добавляет массово клиентов без вашего одобрения</strong>. Подтверждайте или отклоняйте предложения здесь.
         </div>
         <div id="approvals-list" class="stack"></div>
       </section>
 
-      <!-- ==================== TAB 3: CRM ==================== -->
+      <!-- ==================== TAB 4: CRM ==================== -->
       <section id="tab-crm" class="tab-panel hidden stack">
         <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
           <div class="subtabs">
-            <button type="button" id="crm-sub-leads" class="subtab active">Лиды</button>
+            <button type="button" id="crm-sub-leads" class="subtab active">Потенциальные клиенты</button>
             <button type="button" id="crm-sub-deals" class="subtab">Сделки</button>
           </div>
           <div style="display:flex;gap:8px;align-items:center">
-            <button type="button" id="toggle-add-lead" class="btn btn-sm btn-primary">＋ Добавить лида</button>
+            <button type="button" id="toggle-add-lead" class="btn btn-sm btn-primary">＋ Добавить клиента</button>
             <button type="button" id="refresh-crm-btn" class="btn btn-sm">↻ Обновить</button>
           </div>
         </div>
 
         <form id="add-lead-form" class="card hidden" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end">
           <div>
-            <label class="field-label">Компания *</label>
+            <label class="field-label">Название компании *</label>
             <input id="lead-name" required class="input" placeholder="ООО ЭнергоСвет" />
           </div>
           <div>
             <label class="field-label">Отрасль</label>
-            <input id="lead-industry" class="input" placeholder="Electrical & Hardware" />
+            <input id="lead-industry" class="input" placeholder="Электротовары" />
           </div>
           <div>
-            <label class="field-label">Телефон / Email</label>
+            <label class="field-label">Телефон</label>
             <input id="lead-phone" class="input" placeholder="+374 10 000-000" />
           </div>
           <div>
@@ -535,63 +723,48 @@
         </div>
       </section>
 
-      <!-- ==================== TAB 4: RAG ==================== -->
-      <section id="tab-rag" class="tab-panel hidden stack">
-        <div class="rag-grid">
-          <div class="card stack">
-            <div style="font-weight:700;font-size:15px">Задать вопрос базе знаний (HY / RU / EN)</div>
-            <label for="rag-input" class="field-label" style="color:var(--fg)">
-              Спрашивайте ваши вопросы. Support Agent будет отвечать на основе загруженных документов компании с указанием источников.
-            </label>
-            <textarea id="rag-input" rows="4" class="textarea" placeholder="Введите вопрос на армянском, русском или английском..."></textarea>
-            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
-              <label class="check-label" style="font-size:12px">
-                <input id="rag-force-local" type="checkbox" />
-                <span id="rag-local-label">🖥️ Ответить локальной моделью (qwen3.5:4b)</span>
-              </label>
-              <button id="rag-ask-btn" type="button" class="btn btn-primary">Спросить RAG</button>
+      <!-- ==================== TAB 5: KNOWLEDGE BASE ==================== -->
+      <section id="tab-knowledge" class="tab-panel hidden stack">
+        <div class="card stack">
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
+            <div>
+              <div style="font-weight:700;font-size:15px">Документы вашей компании</div>
+              <div class="muted" style="font-size:12px">Загрузите прайс-листы, условия доставки, гарантию или FAQ — AI-помощник сразу начнёт отвечать по ним.</div>
             </div>
-            <div id="rag-answer-box" class="hidden list-item" style="flex-direction:column;align-items:stretch"></div>
+            <button id="toggle-doc-form" type="button" class="btn btn-primary btn-sm">＋ Загрузить документ</button>
           </div>
 
-          <div class="card stack">
-            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-              <div style="font-weight:700;font-size:15px">Документы компании</div>
-              <button id="toggle-doc-form" type="button" class="btn btn-sm btn-primary">＋ Добавить</button>
+          <form id="doc-add-form" class="hidden stack" style="padding:14px;border-radius:10px;background:var(--bg);border:1px solid var(--border)">
+            <div>
+              <label class="field-label">Название документа (необязательно для файла — подставится имя файла)</label>
+              <input id="doc-title" class="input" placeholder="Прайс-лист и оптовые скидки 2026" />
             </div>
+            <div>
+              <label class="field-label">Текст документа (или выберите .pdf / .txt / .md / .csv файл ниже)</label>
+              <textarea id="doc-content" rows="5" class="textarea" placeholder="Вставьте информацию о товарах, ценах, скидках, доставке или гарантии..."></textarea>
+            </div>
+            <div>
+              <input id="doc-file" type="file" accept=".pdf,.txt,.md,.csv,.json" style="font-size:12px;color:var(--muted);width:100%" />
+            </div>
+            <div style="display:flex;justify-content:flex-end;gap:8px">
+              <button type="button" id="cancel-doc-form" class="btn btn-sm">Отмена</button>
+              <button type="submit" class="btn btn-sm btn-success">Сохранить в базу знаний</button>
+            </div>
+          </form>
 
-            <form id="doc-add-form" class="hidden stack" style="padding:12px;border-radius:10px;background:var(--bg);border:1px solid var(--border)">
-              <div>
-                <label class="field-label">Название документа *</label>
-                <input id="doc-title" required class="input" placeholder="Прайс-лист электротоваров 2026" />
-              </div>
-              <div>
-                <label class="field-label">Текст документа (или выберите .txt / .md файл ниже)</label>
-                <textarea id="doc-content" rows="4" class="textarea" placeholder="Вставьте текст прайса, условий доставки, гарантии или FAQ..."></textarea>
-              </div>
-              <div>
-                <input id="doc-file" type="file" accept=".txt,.md,.csv,.json" style="font-size:12px;color:var(--muted);width:100%" />
-              </div>
-              <div style="display:flex;justify-content:flex-end;gap:6px">
-                <button type="button" id="cancel-doc-form" class="btn btn-sm">Отмена</button>
-                <button type="submit" class="btn btn-sm btn-success">Загрузить в RAG</button>
-              </div>
-            </form>
-
-            <div id="rag-docs-list" class="stack"></div>
-          </div>
+          <div id="rag-docs-list" class="stack"></div>
         </div>
       </section>
 
-      <!-- ==================== TAB 5: LLM ROUTER ==================== -->
-      <section id="tab-router" class="tab-panel hidden stack">
+      <!-- ==================== TAB 6: AI SETTINGS & REAL USAGE ==================== -->
+      <section id="tab-settings" class="tab-panel hidden stack">
         <div class="kpi-grid">
           <div class="kpi-card">
-            <div class="muted" style="font-size:12px">☁️ Облако — Токены (последняя задача)</div>
+            <div class="muted" style="font-size:12px">☁️ Облако — Всего токенов</div>
             <div id="kpi-tokens" class="kpi-val mono t-tokens">0</div>
           </div>
           <div class="kpi-card">
-            <div class="muted" style="font-size:12px">☁️ Облако — Время</div>
+            <div class="muted" style="font-size:12px">☁️ Облако — Общее время</div>
             <div id="kpi-cloud-time" class="kpi-val mono t-time">0.0с</div>
           </div>
           <div class="kpi-card">
@@ -607,11 +780,11 @@
         <div class="card">
           <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px">
             <div>
-              <div style="font-weight:700;font-size:15px">Каскад моделей (Auto-Failover)</div>
-              <div class="muted" style="font-size:12px">Если главный API недоступен — движок автоматически переключится на резервный.</div>
+              <div style="font-weight:700;font-size:15px">Режим работы ИИ-моделей</div>
+              <div class="muted" style="font-size:12px">По умолчанию работают быстрые облачные модели с автопереключением, либо можно выбрать локальную модель.</div>
             </div>
             <div class="subtabs">
-              <button type="button" id="mode-cloud" class="subtab active">☁️ Cloud-First</button>
+              <button type="button" id="mode-cloud" class="subtab active">☁️ Облачные модели</button>
               <button type="button" id="mode-local" class="subtab">🖥️ Локальная модель (qwen3.5:4b)</button>
             </div>
           </div>
@@ -621,7 +794,7 @@
     </main>
   </div>
 
-  <!-- Modal: Create New Company (NO Email field!) -->
+  <!-- Modal: Create New Company (NO Email field) -->
   <div id="company-modal" class="modal-backdrop">
     <div class="modal">
       <div class="modal-header">
@@ -631,39 +804,39 @@
       <form id="company-form">
         <div class="modal-body">
           <div class="muted" style="font-size:12px">
-            Ключ чужой компании не нужен — создаётся чистая изолированная база (PostgreSQL RLS) и сразу выдаётся ваш X-API-Key.
+            Для новой компании сразу создаётся отдельное рабочее пространство и выдаётся личный ключ доступа.
           </div>
           <div>
             <label class="field-label" for="new-co-name">Название компании *</label>
             <input id="new-co-name" type="text" required class="input" placeholder="Например: Electro Armenia LLC" />
           </div>
           <div>
-            <label class="field-label" for="new-co-industry">Отрасль</label>
+            <label class="field-label" for="new-co-industry">Сфера деятельности</label>
             <input id="new-co-industry" type="text" class="input" placeholder="Например: Электротовары (опт)" />
           </div>
           <div id="new-co-result" class="hidden stack"></div>
         </div>
         <div class="modal-footer">
           <button id="cancel-company-modal" type="button" class="btn btn-sm">Закрыть</button>
-          <button id="submit-company-btn" type="submit" class="btn btn-sm btn-primary">Создать и войти</button>
+          <button id="submit-company-btn" type="submit" class="btn btn-sm btn-primary">Создать</button>
         </div>
       </form>
     </div>
   </div>
 
-  <!-- Modal: Login with existing API key -->
+  <!-- Modal: Login with existing key -->
   <div id="key-modal" class="modal-backdrop">
     <div class="modal">
       <div class="modal-header">
-        <span>🔑 Войти по API-ключу</span>
+        <span>🔑 Вход по ключу доступа</span>
         <button id="close-key-modal" type="button" class="btn btn-sm">✕</button>
       </div>
       <form id="key-form">
         <div class="modal-body">
-          <div class="muted" style="font-size:12px">Введите существующий X-API-Key вашей компании (например, сохранённый ранее или демо-ключ).</div>
+          <div class="muted" style="font-size:12px">Введите ключ доступа вашей компании, чтобы открыть её данные.</div>
           <div>
-            <label class="field-label" for="manual-api-key">X-API-Key *</label>
-            <input id="manual-api-key" type="text" required class="input mono" placeholder="electro-armenia-adm-..." />
+            <label class="field-label" for="manual-api-key">Ключ доступа *</label>
+            <input id="manual-api-key" type="text" required class="input mono" placeholder="Вставьте ключ..." />
           </div>
         </div>
         <div class="modal-footer">
@@ -679,10 +852,11 @@
   <script>
     const STORAGE_COMPANIES = "uai_saved_companies_v1";
     const STORAGE_ACTIVE_KEY = "uai_active_api_key_v1";
+    const STORAGE_CHAT_SESSION = "uai_chat_session_v1";
 
     const DEFAULT_COMPANIES = [
-      { name: "Acme Dental Equipment (демо)", slug: "acme-dental", apiKey: "acme-admin-key" },
-      { name: "Nordic SaaS Telemetry (демо)", slug: "nordic-saas", apiKey: "nordic-admin-key" }
+      { name: "Acme Dental Equipment", slug: "acme-dental", apiKey: "acme-admin-key" },
+      { name: "Nordic SaaS Telemetry", slug: "nordic-saas", apiKey: "nordic-admin-key" }
     ];
 
     const state = {
@@ -694,50 +868,150 @@
       routingMode: "cloud_first",
       currentTaskId: null,
       currentPendingAction: null,
-      pollTimer: null
+      pollTimer: null,
+      stopwatchTimer: null,
+      stopwatchStartedAt: null,
+      chatSessionId: ""
     };
 
     const PRESET_META = {
       lead_to_deal_pipeline: {
-        label: "Кого или что ищем?",
+        label: "Кого или что нужно найти?",
         showSearchSide: true,
         showSave: true,
         showDeal: true,
         placeholder: "Например: Магазины электротоваров, стройматериалов и электромонтаж (розетки, выключатели, автоматы, УЗО) в Армении"
       },
-      support_ticket_resolution: {
-        label: "Спрашивайте ваши вопросы. Support Agent будет отвечать на вопросы. Чтобы ответ был ближе по делу компании, надо заливать соответствующую информацию в RAG",
-        showSearchSide: false,
-        showSave: false,
-        showDeal: false,
-        placeholder: "Введите вопрос клиента на армянском, русском или английском..."
-      },
       sales_analytics_report: {
-        label: "Что проанализировать в CRM и продажах?",
+        label: "Что проанализировать по продажам и клиентам?",
         showSearchSide: false,
         showSave: false,
         showDeal: false,
-        placeholder: "Например: Подготовь отчёт по продажам, найди зависшие сделки и точки роста"
+        placeholder: "Например: Подготовь отчёт по выручке, покажи зависшие сделки и главные точки роста"
       },
       growth_overview_parallel: {
-        label: "Цель аудита и каких новых клиентов найти на рынке",
+        label: "Цель аудита и каких клиентов искать на рынке",
         showSearchSide: true,
         showSave: false,
         showDeal: false,
-        placeholder: "Например: Проанализируй CRM и параллельно найди новые компании на рынке в Армении"
+        placeholder: "Например: Проанализируй наши продажи и одновременно найди новые магазины электротоваров в Армении"
       }
     };
 
     const PAGE_HEADERS = {
-      launcher: ["Запустить AI-сценарий", "Выберите готовую задачу, опишите цель обычным языком и нажмите «Запустить»."],
-      approvals: ["Подтверждения действий (HITL)", "Одобряйте или отклоняйте важные действия ИИ в один клик."],
-      crm: ["CRM: Лиды и Сделки", "Изолированная база активной компании (PostgreSQL RLS)."],
-      rag: ["База знаний (RAG + Память)", "Загружайте документы компании и задавайте вопросы на HY / RU / EN с цитатами."],
-      router: ["LLM-роутер и статистика", "Управляйте каскадом моделей: облако → резервные API → локальная модель."]
+      assistant: ["AI-помощник", "Задавайте вопросы на армянском, русском или английском — помощник отвечает по базе знаний вашей компании."],
+      tasks: ["Поиск клиентов и задачи", "Запускайте автоматический поиск компаний, оценку сделок и аналитику в один клик."],
+      approvals: ["Ожидают решения", "Подтверждайте или отклоняйте предложенные сделки и массовое добавление клиентов."],
+      crm: ["Клиенты и Сделки", "База потенциальных клиентов и активных сделок вашей компании."],
+      knowledge: ["База знаний", "Загружайте прайсы, инструкции и FAQ, чтобы AI-помощник точно отвечал по вашему бизнесу."],
+      settings: ["Настройки ИИ и статистика", "Реальный учёт токенов, времени работы и стоимости всех запросов."]
+    };
+
+    const STEP_LABELS = {
+      discover_leads: "Поиск компаний",
+      qualify_and_propose_deal: "Оценка и сделка",
+      generate_analytics_report: "Аналитика продаж",
+      revenue_analytics: "Анализ продаж",
+      market_prospecting: "Поиск клиентов",
+      sales_action_plan: "План продаж"
+    };
+
+    const STATUS_RU = {
+      pending: "Ожидает",
+      running: "Выполняется...",
+      completed: "Готово",
+      waiting_confirmation: "Ждёт подтверждения",
+      failed: "Ошибка",
+      interrupted: "Прервано"
     };
 
     function esc(v) {
       return String(v ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    }
+
+    function formatInlineMd(escapedLine) {
+      let s = escapedLine;
+      // Inline code
+      s = s.replace(/`([^`]+)`/g, "<code>$1</code>");
+      // Markdown links [label](https://...)
+      s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      // Bold **text** or __text__
+      s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+      s = s.replace(/__([^_]+)__/g, "<strong>$1</strong>");
+      // Italic *text*
+      s = s.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, "$1<em>$2</em>");
+      return s;
+    }
+
+    function renderMarkdown(rawText) {
+      const text = String(rawText ?? "").replace(/\r\n/g, "\n");
+      const codeBlocks = [];
+      const withPlaceholders = text.replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, (_, code) => {
+        const idx = codeBlocks.length;
+        codeBlocks.push(`<pre><code>${esc(code.trimEnd())}</code></pre>`);
+        return `\n@@CODEBLOCK_${idx}@@\n`;
+      });
+
+      const lines = withPlaceholders.split("\n");
+      const out = [];
+      let listType = null; // "ul" | "ol" | null
+
+      function closeList() {
+        if (listType) {
+          out.push(`</${listType}>`);
+          listType = null;
+        }
+      }
+
+      for (const rawLine of lines) {
+        const trimmed = rawLine.trim();
+        if (!trimmed) {
+          closeList();
+          continue;
+        }
+        const cbMatch = trimmed.match(/^@@CODEBLOCK_(\d+)@@$/);
+        if (cbMatch) {
+          closeList();
+          out.push(codeBlocks[Number(cbMatch[1])]);
+          continue;
+        }
+        if (/^-{3,}$/.test(trimmed) || /^\*{3,}$/.test(trimmed)) {
+          closeList();
+          out.push("<hr />");
+          continue;
+        }
+        const hMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
+        if (hMatch) {
+          closeList();
+          const tag = hMatch[1].length <= 2 ? "h3" : "h4";
+          out.push(`<${tag}>${formatInlineMd(esc(hMatch[2]))}</${tag}>`);
+          continue;
+        }
+        const ulMatch = trimmed.match(/^(?:[-*•])\s+(.+)$/);
+        if (ulMatch) {
+          if (listType !== "ul") {
+            closeList();
+            out.push("<ul>");
+            listType = "ul";
+          }
+          out.push(`<li>${formatInlineMd(esc(ulMatch[1]))}</li>`);
+          continue;
+        }
+        const olMatch = trimmed.match(/^\d+\.\s+(.+)$/);
+        if (olMatch) {
+          if (listType !== "ol") {
+            closeList();
+            out.push("<ol>");
+            listType = "ol";
+          }
+          out.push(`<li>${formatInlineMd(esc(olMatch[1]))}</li>`);
+          continue;
+        }
+        closeList();
+        out.push(`<p>${formatInlineMd(esc(trimmed))}</p>`);
+      }
+      closeList();
+      return out.join("");
     }
 
     function showToast(msg) {
@@ -758,12 +1032,8 @@
 
     async function apiFetch(path, options = {}) {
       const headers = Object.assign({}, options.headers || {});
-      if (state.apiKey && !options.skipAuth) {
-        headers["X-API-Key"] = state.apiKey;
-      }
-      if (options.json !== undefined) {
-        headers["Content-Type"] = "application/json";
-      }
+      if (state.apiKey && !options.skipAuth) headers["X-API-Key"] = state.apiKey;
+      if (options.json !== undefined) headers["Content-Type"] = "application/json";
       const resp = await fetch(path, {
         method: options.method || "GET",
         headers,
@@ -781,6 +1051,15 @@
       return data;
     }
 
+    function switchTab(tab) {
+      document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
+      document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
+      document.getElementById("tab-" + tab).classList.remove("hidden");
+      document.getElementById("page-title").textContent = PAGE_HEADERS[tab][0];
+      document.getElementById("page-subtitle").textContent = PAGE_HEADERS[tab][1];
+      if (tab === "settings") loadUsageSummary();
+    }
+
     function loadSavedCompanies() {
       try {
         const raw = localStorage.getItem(STORAGE_COMPANIES);
@@ -789,8 +1068,7 @@
       } catch {
         state.companies = [...DEFAULT_COMPANIES];
       }
-      const savedKey = localStorage.getItem(STORAGE_ACTIVE_KEY);
-      state.apiKey = savedKey || state.companies[0].apiKey;
+      state.apiKey = localStorage.getItem(STORAGE_ACTIVE_KEY) || state.companies[0].apiKey;
     }
 
     function persistCompanies() {
@@ -814,7 +1092,7 @@
       if (!modelName) return;
       state.localModelName = modelName;
       document.getElementById("local-checkbox-label").textContent = `🖥️ Запустить на локальной модели (${modelName})`;
-      document.getElementById("rag-local-label").textContent = `🖥️ Ответить локальной моделью (${modelName})`;
+      document.getElementById("chat-local-label").textContent = `🖥️ Ответить на локальной модели (${modelName})`;
       document.getElementById("tel-local-label").textContent = `🖥️ Local LLM (${modelName}):`;
       document.getElementById("kpi-local-title").textContent = `🖥️ Local LLM (${modelName}) — Время`;
       document.getElementById("mode-local").textContent = `🖥️ Локальная модель (${modelName})`;
@@ -823,14 +1101,22 @@
     async function loadHealth() {
       try {
         const h = await apiFetch("/health", { skipAuth: true });
-        if (h && h.default_ollama_model) {
-          updateLocalModelLabels(h.default_ollama_model);
-        }
+        if (h && h.default_ollama_model) updateLocalModelLabels(h.default_ollama_model);
       } catch {}
+    }
+
+    function getChatSessionKey() {
+      const slug = state.tenantInfo ? state.tenantInfo.slug : "default";
+      const stored = localStorage.getItem(`${STORAGE_CHAT_SESSION}_${slug}`);
+      if (stored) return stored;
+      const fresh = `chat-${slug}-${Date.now()}`;
+      localStorage.setItem(`${STORAGE_CHAT_SESSION}_${slug}`, fresh);
+      return fresh;
     }
 
     async function refreshAllForActiveCompany() {
       stopPolling();
+      stopStopwatch();
       state.currentTaskId = null;
       state.currentPendingAction = null;
       document.getElementById("inline-hitl-box").classList.add("hidden");
@@ -840,29 +1126,227 @@
       try {
         const me = await apiFetch("/tenants/me");
         state.tenantInfo = me;
-        document.getElementById("tenant-pill").textContent = `${me.name} · ${me.current_user.role}`;
-        document.getElementById("active-role-sub").textContent = `${me.name} (${me.current_user.role})`;
-        document.getElementById("sidebar-slug").textContent = me.slug;
-
+        document.getElementById("tenant-pill").textContent = me.name;
+        document.getElementById("active-company-sub").textContent = me.name;
         if (!state.companies.some(c => c.apiKey === state.apiKey)) {
           state.companies.unshift({ name: me.name, slug: me.slug, apiKey: state.apiKey });
           persistCompanies();
           renderCompanySelect();
         }
       } catch (err) {
-        document.getElementById("tenant-pill").textContent = "Ошибка ключа";
-        showToast("Ошибка авторизации: " + err.message);
+        document.getElementById("tenant-pill").textContent = "Ошибка доступа";
+        showToast("Неверный ключ доступа: " + err.message);
         return;
       }
 
+      state.chatSessionId = getChatSessionKey();
       applyPresetUI();
       await Promise.all([
+        loadChatHistory(),
         loadRecentTasks(),
         loadPendingActions(),
         loadCRM(),
         loadDocuments(),
-        loadRouterStatus()
+        loadRouterStatus(),
+        loadUsageSummary()
       ]);
+    }
+
+    /* ==================== CHATGPT-STYLE AI ASSISTANT ==================== */
+    function renderChatEmptyState() {
+      const box = document.getElementById("chat-messages");
+      const slug = state.tenantInfo ? state.tenantInfo.slug : "";
+      const isDemo = slug === "acme-dental" || slug === "nordic-saas";
+      const name = state.tenantInfo ? state.tenantInfo.name : "вашей компании";
+      box.innerHTML = `
+        <div class="chat-empty">
+          <div class="chat-empty-icon">💬</div>
+          <div style="font-size:17px;font-weight:700">${isDemo ? "Добро пожаловать в AI Business Studio" : `Чем помочь по «${esc(name)}»?`}</div>
+          <div class="muted" style="font-size:13px">
+            ${isDemo
+              ? `Сейчас открыта демо-компания <strong>${esc(name)}</strong>. Чтобы работать со своим бизнесом, создайте свою компанию и получите личный ключ доступа — ваши клиенты, сделки и документы будут полностью изолированы.`
+              : "Спрашивайте ваши вопросы на армянском, русском или английском. AI-помощник отвечает по документам вашей компании и подскажет, как работать с системой."}
+          </div>
+          <div style="display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin-top:4px">
+            <button type="button" id="chat-quick-guide" class="btn btn-sm">❓ Как пользоваться этой системой?</button>
+            ${isDemo ? `<button type="button" id="chat-quick-create-co" class="btn btn-sm btn-primary">＋ Создать свою компанию</button>` : ""}
+          </div>
+        </div>
+      `;
+      const guideBtn = document.getElementById("chat-quick-guide");
+      if (guideBtn) {
+        guideBtn.onclick = () => {
+          document.getElementById("chat-input").value = "Объясни мне, как пользоваться этой системой и зачем нужен ключ компании?";
+          sendChatMessage();
+        };
+      }
+      const createBtn = document.getElementById("chat-quick-create-co");
+      if (createBtn) {
+        createBtn.onclick = () => document.getElementById("open-company-modal").click();
+      }
+    }
+
+    function buildChatTelemetryHtml(meta) {
+      if (!meta) return "";
+      const provider = meta.provider || "";
+      const model = meta.model || meta.model_name || "";
+      const ms = Number(meta.execution_time_ms || 0);
+      const sec = (ms / 1000).toFixed(2);
+      const tokens = Number(meta.total_tokens || 0);
+      const cost = Number(meta.estimated_cost || 0);
+
+      if (provider === "ollama") {
+        return `
+          <div class="msg-meta mono">
+            <span class="badge badge-local">🖥️ ${esc(model || state.localModelName)}</span>
+            <span>Time: <span class="t-local">${sec}с</span></span>
+          </div>
+        `;
+      }
+      if (model || tokens || ms) {
+        return `
+          <div class="msg-meta mono">
+            <span class="badge badge-info">☁️ ${esc(model || provider || "Cloud AI")}</span>
+            <span>Tokens: <span class="t-tokens">${tokens.toLocaleString("ru-RU")}</span></span>
+            <span class="muted">·</span>
+            <span>Time: <span class="t-time">${sec}с</span></span>
+            <span class="muted">·</span>
+            <span>Price: <span class="t-price">$${cost.toFixed(4)}</span></span>
+          </div>
+        `;
+      }
+      return "";
+    }
+
+    function appendChatBubble(role, content, meta = null) {
+      const box = document.getElementById("chat-messages");
+      const empty = box.querySelector(".chat-empty");
+      if (empty) empty.remove();
+
+      const row = document.createElement("div");
+      row.className = `msg-row ${role}`;
+
+      if (role === "user") {
+        row.innerHTML = `<div class="msg-bubble">${esc(content)}</div>`;
+      } else {
+        const cites = (meta && Array.isArray(meta.citations) && meta.citations.length)
+          ? `<div class="msg-cites">${meta.citations.map(c =>
+              `<div style="color:var(--link)">📎 ${esc(c.title)} <span class="muted">(${esc(c.source || "база знаний")} · совпадение ${Math.round(Number(c.score || 0) * 100)}%)</span></div>`
+            ).join("")}</div>`
+          : "";
+        row.innerHTML = `
+          <div class="msg-avatar">AI</div>
+          <div class="msg-bubble">
+            <div class="md-content">${renderMarkdown(content)}</div>
+            ${cites}
+            ${buildChatTelemetryHtml(meta)}
+          </div>
+        `;
+      }
+      box.appendChild(row);
+      box.scrollTop = box.scrollHeight;
+      return row;
+    }
+
+    async function loadChatHistory() {
+      try {
+        const msgs = await apiFetch(`/rag/sessions/${encodeURIComponent(state.chatSessionId)}/messages`);
+        const box = document.getElementById("chat-messages");
+        box.innerHTML = "";
+        if (!msgs || !msgs.length) {
+          renderChatEmptyState();
+          return;
+        }
+        msgs.forEach(m => appendChatBubble(m.role, m.content, m.metadata_json || null));
+      } catch {
+        renderChatEmptyState();
+      }
+    }
+
+    async function sendChatMessage() {
+      const input = document.getElementById("chat-input");
+      const question = input.value.trim();
+      if (!question) return;
+
+      const sendBtn = document.getElementById("chat-send-btn");
+      const forceLocal = document.getElementById("chat-force-local").checked;
+      input.value = "";
+      input.style.height = "auto";
+      sendBtn.disabled = true;
+
+      appendChatBubble("user", question);
+
+      // Thinking bubble with LIVE ticking stopwatch
+      const box = document.getElementById("chat-messages");
+      const thinkingRow = document.createElement("div");
+      thinkingRow.className = "msg-row assistant";
+      const startTs = performance.now();
+      const label = forceLocal ? `🖥️ ${state.localModelName}` : "☁️ AI-помощник";
+      thinkingRow.innerHTML = `
+        <div class="msg-avatar">AI</div>
+        <div class="msg-bubble muted">
+          <span class="mono" id="thinking-timer">⏱️ ${esc(label)} думает: 0.0с...</span>
+        </div>
+      `;
+      box.appendChild(thinkingRow);
+      box.scrollTop = box.scrollHeight;
+
+      const tickId = setInterval(() => {
+        const el = thinkingRow.querySelector("#thinking-timer");
+        if (el) el.textContent = `⏱️ ${label} думает: ${((performance.now() - startTs) / 1000).toFixed(1)}с...`;
+      }, 100);
+
+      try {
+        const res = await apiFetch("/rag/query", {
+          method: "POST",
+          json: {
+            question,
+            session_id: state.chatSessionId,
+            top_k: 4,
+            force_local_model: forceLocal,
+            local_model: forceLocal ? state.localModelName : null
+          }
+        });
+        clearInterval(tickId);
+        thinkingRow.remove();
+        appendChatBubble("assistant", res.answer, {
+          citations: res.citations,
+          provider: res.provider,
+          model_name: res.model_name,
+          total_tokens: res.total_tokens,
+          execution_time_ms: res.execution_time_ms,
+          estimated_cost: res.estimated_cost
+        });
+        loadUsageSummary();
+      } catch (err) {
+        clearInterval(tickId);
+        thinkingRow.remove();
+        appendChatBubble("assistant", "Не удалось получить ответ: " + err.message);
+      } finally {
+        sendBtn.disabled = false;
+        input.focus();
+      }
+    }
+
+    /* ==================== TASKS, LIVE STOPWATCH & REAL TELEMETRY ==================== */
+    function startStopwatch() {
+      stopStopwatch();
+      state.stopwatchStartedAt = performance.now();
+      const el = document.getElementById("live-stopwatch");
+      el.textContent = "⏱️ 0.0с";
+      el.classList.remove("hidden");
+      state.stopwatchTimer = setInterval(() => {
+        const sec = ((performance.now() - state.stopwatchStartedAt) / 1000).toFixed(1);
+        el.textContent = `⏱️ ${sec}с`;
+      }, 100);
+    }
+
+    function stopStopwatch() {
+      if (state.stopwatchTimer) {
+        clearInterval(state.stopwatchTimer);
+        state.stopwatchTimer = null;
+      }
+      document.getElementById("live-stopwatch").classList.add("hidden");
     }
 
     function applyPresetUI() {
@@ -879,24 +1363,23 @@
 
       if (!state.currentTaskId) {
         renderEmptyPresetDag();
-        updateTelemetryUI({ cloudTokens: 0, cloudTimeMs: 0, cloudPrice: 0, localTimeMs: 0 });
+        updateTaskTelemetryUI({ cloudTokens: 0, cloudTimeMs: 0, cloudPrice: 0, localTimeMs: 0 });
       }
     }
 
     function renderEmptyPresetDag() {
       const map = {
-        lead_to_deal_pipeline: [[{ id: "discover_leads", agent_name: "customer_search", status: "pending" }], [{ id: "qualify_and_propose_deal", agent_name: "sales", status: "pending" }]],
-        support_ticket_resolution: [[{ id: "resolve_support_inquiry", agent_name: "support", status: "pending" }]],
-        sales_analytics_report: [[{ id: "generate_analytics_report", agent_name: "analytics", status: "pending" }]],
+        lead_to_deal_pipeline: [[{ id: "discover_leads", status: "pending" }], [{ id: "qualify_and_propose_deal", status: "pending" }]],
+        sales_analytics_report: [[{ id: "generate_analytics_report", status: "pending" }]],
         growth_overview_parallel: [
-          [{ id: "revenue_analytics", agent_name: "analytics", status: "pending" }, { id: "market_prospecting", agent_name: "customer_search", status: "pending" }],
-          [{ id: "sales_action_plan", agent_name: "sales", status: "pending" }]
+          [{ id: "revenue_analytics", status: "pending" }, { id: "market_prospecting", status: "pending" }],
+          [{ id: "sales_action_plan", status: "pending" }]
         ]
       };
-      const waves = map[state.activePreset] || [];
-      renderDagFromWaves(waves);
-      document.getElementById("exec-status-badge").textContent = "Готов к запуску";
-      document.getElementById("exec-status-badge").className = "badge";
+      renderDagFromWaves(map[state.activePreset] || []);
+      const b = document.getElementById("exec-status-badge");
+      b.textContent = "Готов к запуску";
+      b.className = "badge";
     }
 
     function renderDagFromWaves(wavesOfNodes) {
@@ -907,17 +1390,19 @@
         col.className = "dag-wave";
         waveNodes.forEach(n => {
           const st = n.status || "pending";
-          const ms = n.execution_time_ms ? `${(n.execution_time_ms / 1000).toFixed(1)}с` : "";
-          const modelStr = n.model_name ? `${n.provider === "ollama" ? "🖥️ " : "☁️ "}${n.model_name}` : "Ожидает";
+          const title = STEP_LABELS[n.id] || n.id;
+          const ms = n.execution_time_ms ? `${(n.execution_time_ms / 1000).toFixed(2)}с` : "";
+          const modelStr = n.model_name ? `${n.provider === "ollama" ? "🖥️ " : "☁️ "}${n.model_name}` : "";
+          const timeClass = n.provider === "ollama" ? "t-local" : "t-time";
           const div = document.createElement("div");
           div.className = `dag-node ${st}`;
           div.innerHTML = `
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-              <strong style="font-size:13px">${esc(n.id)}</strong>
+              <strong style="font-size:13px">${esc(title)}</strong>
               <span class="dot ${st}"></span>
             </div>
-            <div class="muted" style="font-size:12px">Агент: ${esc(n.agent_name)} · ${esc(st)}</div>
-            <div class="mono muted" style="font-size:11px">${esc(modelStr)}${ms ? " · " + ms : ""}</div>
+            <div class="muted" style="font-size:12px">${esc(STATUS_RU[st] || st)}</div>
+            ${(modelStr || ms) ? `<div class="mono" style="font-size:11px"><span class="muted">${esc(modelStr)}</span>${ms ? ` · <span class="${timeClass}">${ms}</span>` : ""}</div>` : ""}
             ${n.error_message ? `<div style="font-size:11px;color:#ff7b72">${esc(n.error_message)}</div>` : ""}
           `;
           col.appendChild(div);
@@ -932,36 +1417,38 @@
       });
     }
 
-    function updateTelemetryUI({ cloudTokens = 0, cloudTimeMs = 0, cloudPrice = 0, localTimeMs = 0 }) {
-      const tokStr = Number(cloudTokens || 0).toLocaleString("ru-RU");
-      const cTimeStr = `${(Number(cloudTimeMs || 0) / 1000).toFixed(1)}с`;
-      const priceStr = `$${Number(cloudPrice || 0).toFixed(4)}`;
-      const lTimeStr = `${(Number(localTimeMs || 0) / 1000).toFixed(1)}с`;
-
-      document.getElementById("tel-tokens").textContent = tokStr;
-      document.getElementById("tel-cloud-time").textContent = cTimeStr;
-      document.getElementById("tel-price").textContent = priceStr;
-      document.getElementById("tel-local-time").textContent = lTimeStr;
-
-      document.getElementById("kpi-tokens").textContent = tokStr;
-      document.getElementById("kpi-cloud-time").textContent = cTimeStr;
-      document.getElementById("kpi-price").textContent = priceStr;
-      document.getElementById("kpi-local-time").textContent = lTimeStr;
-    }
-
+    // FIXED: `stats.by_model` is a dict/object in Python, NOT an Array!
     function computeSplitTelemetry(stats) {
       let cloudTokens = 0, cloudTimeMs = 0, cloudPrice = 0, localTimeMs = 0;
-      const byModel = (stats && Array.isArray(stats.by_model)) ? stats.by_model : [];
-      byModel.forEach(m => {
-        if (m.provider === "ollama") {
-          localTimeMs += Number(m.execution_time_ms || 0);
-        } else {
-          cloudTokens += Number(m.total_tokens || 0);
-          cloudTimeMs += Number(m.execution_time_ms || 0);
-          cloudPrice += Number(m.estimated_cost || 0);
-        }
-      });
+      const rawByModel = stats && stats.by_model ? stats.by_model : null;
+      const entries = Array.isArray(rawByModel)
+        ? rawByModel
+        : (rawByModel && typeof rawByModel === "object" ? Object.values(rawByModel) : []);
+
+      if (entries.length) {
+        entries.forEach(m => {
+          if (m.provider === "ollama") {
+            localTimeMs += Number(m.execution_time_ms || 0);
+          } else {
+            cloudTokens += Number(m.total_tokens || 0);
+            cloudTimeMs += Number(m.execution_time_ms || 0);
+            cloudPrice += Number(m.estimated_cost || 0);
+          }
+        });
+      } else if (stats) {
+        // Fallback to top-level totals if by_model is absent
+        cloudTokens = Number(stats.total_tokens || 0);
+        cloudTimeMs = Number(stats.execution_time_ms || 0);
+        cloudPrice = Number(stats.estimated_cost || 0);
+      }
       return { cloudTokens, cloudTimeMs, cloudPrice, localTimeMs };
+    }
+
+    function updateTaskTelemetryUI({ cloudTokens = 0, cloudTimeMs = 0, cloudPrice = 0, localTimeMs = 0 }) {
+      document.getElementById("tel-tokens").textContent = Number(cloudTokens || 0).toLocaleString("ru-RU");
+      document.getElementById("tel-cloud-time").textContent = `${(Number(cloudTimeMs || 0) / 1000).toFixed(2)}с`;
+      document.getElementById("tel-price").textContent = `$${Number(cloudPrice || 0).toFixed(4)}`;
+      document.getElementById("tel-local-time").textContent = `${(Number(localTimeMs || 0) / 1000).toFixed(2)}с`;
     }
 
     async function runTask() {
@@ -991,10 +1478,6 @@
         inputPayload.save_to_crm = saveToCrm;
         inputPayload.propose_deal = proposeDeal;
         inputPayload.offer_description = goal;
-      } else if (preset === "support_ticket_resolution") {
-        inputPayload.message = goal;
-        inputPayload.session_id = "ui-support-" + Date.now();
-        inputPayload.create_crm_task = true;
       } else if (preset === "growth_overview_parallel") {
         inputPayload.query = goal;
         if (city) inputPayload.city = city;
@@ -1003,6 +1486,7 @@
       }
 
       try {
+        startStopwatch();
         const task = await apiFetch("/tasks", {
           method: "POST",
           json: {
@@ -1016,11 +1500,12 @@
           }
         });
         state.currentTaskId = task.id;
-        showToast("Задача запущена — следим за шагами в реальном времени");
+        showToast("Задача запущена");
         await inspectTask(task.id);
         startPolling(task.id);
         loadRecentTasks();
       } catch (err) {
+        stopStopwatch();
         showToast("Ошибка запуска: " + err.message);
       } finally {
         btn.disabled = false;
@@ -1040,11 +1525,13 @@
         const status = await inspectTask(taskId);
         if (status && !["pending", "running"].includes(status)) {
           stopPolling();
+          stopStopwatch();
           loadPendingActions();
           loadCRM();
           loadRecentTasks();
+          loadUsageSummary();
         }
-      }, 1400);
+      }, 1200);
     }
 
     async function inspectTask(taskId) {
@@ -1058,7 +1545,7 @@
 
         state.currentTaskId = task.id;
         const badge = document.getElementById("exec-status-badge");
-        badge.textContent = task.status;
+        badge.textContent = STATUS_RU[task.status] || task.status;
         badge.className = "badge " + (
           task.status === "completed" ? "badge-ok" :
           task.status === "waiting_confirmation" ? "badge-warn" :
@@ -1075,7 +1562,7 @@
         const waveNodes = (dag.waves || []).map(keys => keys.map(k => nodesById[k]).filter(Boolean));
         if (waveNodes.length) renderDagFromWaves(waveNodes);
 
-        updateTelemetryUI(computeSplitTelemetry(stats));
+        updateTaskTelemetryUI(computeSplitTelemetry(stats));
         renderTaskOutputs(task);
 
         if (task.status === "waiting_confirmation") {
@@ -1088,6 +1575,7 @@
       } catch (err) {
         showToast("Ошибка загрузки задачи: " + err.message);
         stopPolling();
+        stopStopwatch();
         return null;
       }
     }
@@ -1101,7 +1589,7 @@
         return;
       }
       state.currentPendingAction = match;
-      document.getElementById("inline-hitl-title").textContent = `⏸️ Подтвердите действие (${match.agent_name})`;
+      document.getElementById("inline-hitl-title").textContent = "⏸️ Требуется ваше подтверждение";
       document.getElementById("inline-hitl-desc").textContent = match.summary;
 
       const det = document.getElementById("inline-hitl-details");
@@ -1120,11 +1608,11 @@
         det.innerHTML = `
           <div class="list-item">
             <div><strong>${esc(p.title)}</strong><div class="muted" style="font-size:12px">${esc(p.notes || "")}</div></div>
-            <div class="mono"><strong>${esc(p.amount)} ${esc(p.currency || "USD")}</strong> · ${esc(p.stage)}</div>
+            <div class="mono"><strong class="t-price">${esc(p.amount)} ${esc(p.currency || "USD")}</strong> · ${esc(p.stage)}</div>
           </div>
         `;
       } else {
-        det.innerHTML = `<pre class="mono muted" style="font-size:11px;white-space:pre-wrap;margin:0">${esc(JSON.stringify(p, null, 2))}</pre>`;
+        det.innerHTML = `<div class="list-item muted">${esc(match.summary)}</div>`;
       }
       box.classList.remove("hidden");
     }
@@ -1138,20 +1626,21 @@
       }
       outEl.innerHTML = completedSteps.map(step => {
         const d = step.output_data || {};
+        const stepTitle = STEP_LABELS[step.step_key] || step.step_key;
         let inner = "";
 
         if (step.agent_name === "customer_search") {
           if (d.no_leads_found || !(d.leads && d.leads.length)) {
             const alts = (d.alternative_ways_to_find_leads || []).map(a => `<li>${esc(a)}</li>`).join("");
             inner = `
-              <div style="color:var(--warning);font-weight:700">${esc(d.message || "Подходящих лидов не найдено (0 результатов).")}</div>
+              <div style="color:var(--warning);font-weight:700">${esc(d.message || "Подходящих компаний не найдено (0 результатов).")}</div>
               ${alts ? `<ul style="margin:6px 0 0 18px;font-size:12px;color:var(--muted)">${alts}</ul>` : ""}
             `;
           } else {
             inner = d.leads.map(l => `
               <div class="list-item">
                 <div style="min-width:0">
-                  <div><strong>${esc(l.company_name)}</strong> ${l.already_in_crm ? `<span class="badge badge-info">Уже в CRM</span>` : ""}</div>
+                  <div><strong>${esc(l.company_name)}</strong> ${l.already_in_crm ? `<span class="badge badge-info">Уже есть в базе</span>` : ""}</div>
                   <div class="muted" style="font-size:12px">${esc(l.industry || "")}${l.city ? " · " + esc(l.city) : ""}${l.phone ? " · " + esc(l.phone) : ""}${l.email ? " · " + esc(l.email) : ""}</div>
                 </div>
                 <div>${formatSiteLink(l.website)}</div>
@@ -1181,7 +1670,7 @@
                     <div class="muted" style="font-size:12px">${esc(ev ? ev.fit_reason : (l.phone || l.email || ""))}</div>
                   </div>
                   <div style="display:flex;gap:6px;align-items:center">
-                    <span class="badge mono">Score ${esc(l.score)}</span>
+                    <span class="badge mono">${esc(l.score)}/100</span>
                     ${verdict ? `<span class="badge ${badgeCls}">${esc(verdict)}</span>` : ""}
                   </div>
                 </div>
@@ -1189,33 +1678,27 @@
             }).join("");
             inner = `
               ${analysis.summary ? `<div style="font-size:13px">${esc(analysis.summary)}</div>` : ""}
-              ${analysis.recommended_next_step ? `<div class="muted" style="font-size:12px"><strong>Следующий шаг:</strong> ${esc(analysis.recommended_next_step)}</div>` : ""}
+              ${analysis.recommended_next_step ? `<div class="muted" style="font-size:12px"><strong>Рекомендуемый шаг:</strong> ${esc(analysis.recommended_next_step)}</div>` : ""}
               <div class="stack">${leadCards}</div>
             `;
           }
-        } else if (step.agent_name === "support") {
-          const cites = (d.citations || []).map(c => `<div style="font-size:12px;color:var(--link)">📎 ${esc(c.title)} (${esc(c.source)} · score ${Number(c.score || 0).toFixed(2)})</div>`).join("");
-          inner = `
-            <div style="white-space:pre-wrap">${esc(d.answer || (d.analysis && d.analysis.summary) || "")}</div>
-            ${cites ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border-soft)">${cites}</div>` : ""}
-          `;
         } else if (step.agent_name === "analytics") {
           const m = d.metrics || {};
           const ins = d.insights || {};
           inner = `
             <div class="list-item">
-              <div>Выручка (won): <strong class="t-price">${esc(m.total_sales_revenue ?? 0)}</strong> · Заказов: <strong>${esc(m.sales_orders_count ?? 0)}</strong> · Сделок: <strong>${esc(m.deals_count ?? 0)}</strong></div>
+              <div>Выручка: <strong class="t-price">${esc(m.total_sales_revenue ?? 0)}</strong> · Заказов: <strong>${esc(m.sales_orders_count ?? 0)}</strong> · Сделок: <strong>${esc(m.deals_count ?? 0)}</strong></div>
             </div>
             ${ins.summary ? `<div style="font-size:13px">${esc(ins.summary)}</div>` : ""}
           `;
         } else {
-          inner = `<pre class="mono muted" style="font-size:11px;white-space:pre-wrap;margin:0">${esc(JSON.stringify(d, null, 2))}</pre>`;
+          inner = `<div style="white-space:pre-wrap">${esc(d.answer || (d.analysis && d.analysis.summary) || "")}</div>`;
         }
 
         return `
           <div class="stack" style="gap:8px">
             <div style="display:flex;align-items:center;justify-content:space-between;font-size:12px">
-              <strong>Шаг: ${esc(step.step_key)} (${esc(step.agent_name)})</strong>
+              <strong>${esc(stepTitle)}</strong>
               <span class="muted mono">${esc(d.model_name || "")}</span>
             </div>
             ${inner}
@@ -1227,19 +1710,21 @@
 
     async function decideAction(actionId, decision) {
       try {
+        startStopwatch();
         const res = await apiFetch(`/actions/${actionId}/decision`, {
           method: "POST",
           json: { decision }
         });
-        showToast(decision === "approve" ? "Одобрено! Продолжаем выполнение..." : "Отклонено");
-        await loadPendingActions();
-        await loadCRM();
+        stopStopwatch();
+        showToast(decision === "approve" ? "Одобрено!" : "Отклонено");
+        await Promise.all([loadPendingActions(), loadCRM(), loadUsageSummary()]);
         if (res && res.task && res.task.id) {
           await inspectTask(res.task.id);
           if (["pending", "running"].includes(res.task.status)) startPolling(res.task.id);
         }
       } catch (err) {
-        showToast("Ошибка решения HITL: " + err.message);
+        stopStopwatch();
+        showToast("Ошибка: " + err.message);
       }
     }
 
@@ -1247,11 +1732,11 @@
       try {
         const tasks = await apiFetch("/tasks?limit=15");
         const sel = document.getElementById("recent-tasks-select");
-        sel.innerHTML = '<option value="">Последние задачи...</option>';
+        sel.innerHTML = '<option value="">История запусков...</option>';
         tasks.forEach(t => {
           const opt = document.createElement("option");
           opt.value = t.id;
-          opt.textContent = `[${t.status}] ${t.title.slice(0, 42)}`;
+          opt.textContent = `[${STATUS_RU[t.status] || t.status}] ${t.title.slice(0, 40)}`;
           if (t.id === state.currentTaskId) opt.selected = true;
           sel.appendChild(opt);
         });
@@ -1267,7 +1752,7 @@
 
         const list = document.getElementById("approvals-list");
         if (!actions.length) {
-          list.innerHTML = `<div class="card muted" style="text-align:center">Нет ожидающих подтверждений — всё чисто ✓</div>`;
+          list.innerHTML = `<div class="card muted" style="text-align:center">Нет задач, ожидающих подтверждения ✓</div>`;
           return;
         }
         list.innerHTML = actions.map(a => {
@@ -1282,10 +1767,6 @@
             <div class="card stack">
               <div class="hitl-top">
                 <div style="min-width:0;flex:1">
-                  <div style="display:flex;gap:8px;align-items:center;margin-bottom:4px">
-                    <span class="badge">${esc(a.agent_name)}</span>
-                    <span class="badge badge-warn">⏳ ${esc(a.action_type)}</span>
-                  </div>
                   <div style="font-weight:700;font-size:14px">${esc(a.summary)}</div>
                 </div>
                 <div style="display:flex;gap:8px;flex-shrink:0">
@@ -1321,7 +1802,7 @@
               <td><span class="badge">${esc(l.status)}</span></td>
             </tr>
           `).join("")
-          : `<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Лидов пока нет — запустите поиск или добавьте вручную</td></tr>`;
+          : `<tr><td colspan="5" class="muted" style="text-align:center;padding:22px">Клиентов пока нет — запустите поиск или добавьте вручную</td></tr>`;
 
         const dt = document.getElementById("crm-deals-tbody");
         dt.innerHTML = deals.length
@@ -1340,6 +1821,7 @@
     async function loadDocuments() {
       try {
         const docs = await apiFetch("/rag/documents");
+        document.getElementById("chat-docs-badge").textContent = `Документов в базе: ${docs.length}`;
         const wrap = document.getElementById("rag-docs-list");
         wrap.innerHTML = docs.length
           ? docs.map(d => `
@@ -1350,7 +1832,19 @@
               </div>
             </div>
           `).join("")
-          : `<div class="muted" style="font-size:12px">Документов пока нет. Нажмите «＋ Добавить», чтобы загрузить прайсы и FAQ компании.</div>`;
+          : `<div class="muted" style="font-size:13px">Документов пока нет. Нажмите «＋ Загрузить документ», чтобы AI-помощник знал ваши прайсы и правила.</div>`;
+      } catch {}
+    }
+
+    async function loadUsageSummary() {
+      try {
+        const s = await apiFetch("/routing-configs/usage-summary");
+        const c = s.cloud || {};
+        const l = s.local || {};
+        document.getElementById("kpi-tokens").textContent = Number(c.total_tokens || 0).toLocaleString("ru-RU");
+        document.getElementById("kpi-cloud-time").textContent = `${(Number(c.execution_time_ms || 0) / 1000).toFixed(2)}с`;
+        document.getElementById("kpi-price").textContent = `$${Number(c.estimated_cost || 0).toFixed(4)}`;
+        document.getElementById("kpi-local-time").textContent = `${(Number(l.execution_time_ms || 0) / 1000).toFixed(2)}с`;
       } catch {}
     }
 
@@ -1364,7 +1858,7 @@
         state.routingMode = (defaultCfg && defaultCfg.primary_provider === "ollama") ? "force_local" : "cloud_first";
         const isLocal = state.routingMode === "force_local";
 
-        document.getElementById("sidebar-mode-pill").textContent = isLocal ? `Local (${state.localModelName})` : "Cloud-First";
+        document.getElementById("sidebar-mode-pill").textContent = isLocal ? state.localModelName : "Облако";
         document.getElementById("sidebar-mode-pill").className = isLocal ? "badge badge-local" : "badge badge-ok";
         document.getElementById("mode-cloud").classList.toggle("active", !isLocal);
         document.getElementById("mode-local").classList.toggle("active", isLocal);
@@ -1372,15 +1866,15 @@
         const cards = [];
         const providers = provData.providers || {};
         if (providers.openai_compatible) {
-          cards.push({ role: "1. Главный API", name: providers.openai_compatible.default_model || "Primary Cloud", status: providers.openai_compatible.configured ? "Активен" : "Не задан", active: !isLocal });
+          cards.push({ role: "Основная модель", name: providers.openai_compatible.default_model || "Cloud AI", status: providers.openai_compatible.configured ? "Подключена" : "Не настроена", active: !isLocal });
         }
         (provData.backup_chain || []).forEach((b, i) => {
-          cards.push({ role: `${i + 2}. Запаска #${i + 1}`, name: b.model, status: "Резерв", active: !isLocal });
+          cards.push({ role: `Резерв #${i + 1}`, name: b.model, status: "Авторезерв", active: !isLocal });
         });
         if (providers.ollama) {
           const lm = providers.ollama.default_model || state.localModelName;
           updateLocalModelLabels(lm);
-          cards.push({ role: "Локальная модель", name: lm, status: "Ollama · $0", active: isLocal });
+          cards.push({ role: "Локальная модель", name: lm, status: "Локально · $0", active: isLocal });
         }
 
         document.getElementById("provider-cards").innerHTML = cards.map(c => `
@@ -1395,16 +1889,30 @@
       } catch {}
     }
 
-    // Event wiring
+    // Event bindings
     document.querySelectorAll(".nav-btn").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const tab = btn.dataset.tab;
-        document.querySelectorAll(".nav-btn").forEach(b => b.classList.toggle("active", b.dataset.tab === tab));
-        document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
-        document.getElementById("tab-" + tab).classList.remove("hidden");
-        document.getElementById("page-title").textContent = PAGE_HEADERS[tab][0];
-        document.getElementById("page-subtitle").textContent = PAGE_HEADERS[tab][1];
-      });
+      btn.addEventListener("click", () => switchTab(btn.dataset.tab));
+    });
+
+    document.getElementById("chat-goto-docs").onclick = () => switchTab("knowledge");
+    document.getElementById("chat-new-btn").onclick = () => {
+      const slug = state.tenantInfo ? state.tenantInfo.slug : "default";
+      state.chatSessionId = `chat-${slug}-${Date.now()}`;
+      localStorage.setItem(`${STORAGE_CHAT_SESSION}_${slug}`, state.chatSessionId);
+      renderChatEmptyState();
+      showToast("Начат новый диалог");
+    };
+    document.getElementById("chat-send-btn").onclick = sendChatMessage;
+    const chatInput = document.getElementById("chat-input");
+    chatInput.addEventListener("input", () => {
+      chatInput.style.height = "auto";
+      chatInput.style.height = Math.min(chatInput.scrollHeight, 140) + "px";
+    });
+    chatInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        sendChatMessage();
+      }
     });
 
     document.querySelectorAll(".preset-card").forEach(btn => {
@@ -1424,20 +1932,22 @@
     document.getElementById("resume-task-btn").addEventListener("click", async () => {
       if (!state.currentTaskId) return;
       try {
+        startStopwatch();
         await apiFetch(`/tasks/${state.currentTaskId}/resume`, { method: "POST", json: { run_in_background: true } });
-        showToast("Перезапускаем с упавшего шага...");
+        showToast("Продолжаем с остановленного шага...");
         startPolling(state.currentTaskId);
       } catch (err) {
-        showToast("Ошибка resume: " + err.message);
+        stopStopwatch();
+        showToast("Ошибка: " + err.message);
       }
     });
 
-    document.getElementById("inline-approve-btn").addEventListener("click", () => {
+    document.getElementById("inline-approve-btn").onclick = () => {
       if (state.currentPendingAction) decideAction(state.currentPendingAction.id, "approve");
-    });
-    document.getElementById("inline-reject-btn").addEventListener("click", () => {
+    };
+    document.getElementById("inline-reject-btn").onclick = () => {
       if (state.currentPendingAction) decideAction(state.currentPendingAction.id, "reject");
-    });
+    };
 
     document.getElementById("company-select").addEventListener("change", (e) => {
       state.apiKey = e.target.value;
@@ -1448,13 +1958,13 @@
     document.getElementById("copy-active-key").addEventListener("click", async () => {
       try {
         await navigator.clipboard.writeText(state.apiKey);
-        showToast("X-API-Key скопирован!");
+        showToast("Ключ доступа скопирован!");
       } catch {
         showToast("Ключ: " + state.apiKey);
       }
     });
 
-    // Create Company Modal (NO Email required!)
+    // Create Company Modal (no Email)
     const coModal = document.getElementById("company-modal");
     document.getElementById("open-company-modal").onclick = () => {
       document.getElementById("new-co-result").classList.add("hidden");
@@ -1477,11 +1987,7 @@
         const created = await apiFetch("/tenants", {
           method: "POST",
           skipAuth: true,
-          json: {
-            name,
-            slug,
-            settings_json: industry ? { industry } : {}
-          }
+          json: { name, slug, settings_json: industry ? { industry } : {} }
         });
         const newKey = created.users[0].api_key;
         state.companies.unshift({ name: created.name, slug: created.slug, apiKey: newKey });
@@ -1491,7 +1997,7 @@
 
         const resBox = document.getElementById("new-co-result");
         resBox.innerHTML = `
-          <div style="color:var(--success);font-weight:700;font-size:13px">Компания создана! Сохраните ваш X-API-Key:</div>
+          <div style="color:var(--success);font-weight:700;font-size:13px">Компания создана! Сохраните ваш ключ доступа:</div>
           <div class="key-box mono">${esc(newKey)}</div>
         `;
         resBox.classList.remove("hidden");
@@ -1500,7 +2006,7 @@
         showToast(`Компания «${created.name}» создана!`);
         await refreshAllForActiveCompany();
       } catch (err) {
-        showToast("Ошибка создания компании: " + err.message);
+        showToast("Ошибка: " + err.message);
       } finally {
         submitBtn.disabled = false;
       }
@@ -1525,7 +2031,7 @@
       await refreshAllForActiveCompany();
     });
 
-    // CRM sub-tabs & manual add lead
+    // CRM sub-tabs & add lead
     document.getElementById("crm-sub-leads").onclick = () => {
       document.getElementById("crm-leads-view").classList.remove("hidden");
       document.getElementById("crm-deals-view").classList.add("hidden");
@@ -1556,49 +2062,14 @@
         });
         e.target.reset();
         e.target.classList.add("hidden");
-        showToast("Лид добавлен в CRM");
+        showToast("Клиент добавлен");
         loadCRM();
       } catch (err) {
         showToast("Ошибка: " + err.message);
       }
     });
 
-    // RAG query & document upload
-    document.getElementById("rag-ask-btn").addEventListener("click", async () => {
-      const q = document.getElementById("rag-input").value.trim();
-      if (!q) return;
-      const btn = document.getElementById("rag-ask-btn");
-      btn.disabled = true;
-      const forceLocal = document.getElementById("rag-force-local").checked;
-      try {
-        const res = await apiFetch("/rag/query", {
-          method: "POST",
-          json: {
-            question: q,
-            session_id: "ui-rag-session",
-            top_k: 4,
-            force_local_model: forceLocal,
-            local_model: forceLocal ? state.localModelName : null
-          }
-        });
-        const cites = (res.citations || []).map(c => `<div style="font-size:12px;color:var(--link)">📎 ${esc(c.title)} (${esc(c.source)} · score ${Number(c.score || 0).toFixed(2)})</div>`).join("");
-        const box = document.getElementById("rag-answer-box");
-        box.innerHTML = `
-          <div style="display:flex;justify-content:space-between;gap:8px;font-size:12px">
-            <strong>Ответ RAG</strong>
-            <span class="mono muted">${esc(res.provider)} · ${esc(res.model_name)}</span>
-          </div>
-          <div style="white-space:pre-wrap;margin-top:6px">${esc(res.answer)}</div>
-          ${cites ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid var(--border-soft)">${cites}</div>` : `<div class="muted" style="font-size:12px;margin-top:6px">Источники не найдены — загрузите документы компании в панель справа.</div>`}
-        `;
-        box.classList.remove("hidden");
-      } catch (err) {
-        showToast("Ошибка RAG: " + err.message);
-      } finally {
-        btn.disabled = false;
-      }
-    });
-
+    // Knowledge base document upload
     document.getElementById("toggle-doc-form").onclick = () => document.getElementById("doc-add-form").classList.toggle("hidden");
     document.getElementById("cancel-doc-form").onclick = () => document.getElementById("doc-add-form").classList.add("hidden");
     document.getElementById("doc-add-form").addEventListener("submit", async (e) => {
@@ -1613,26 +2084,26 @@
           if (title) fd.append("title", title);
           await apiFetch("/rag/documents/upload", { method: "POST", body: fd });
         } else {
-          if (!content) { showToast("Вставьте текст или выберите файл"); return; }
-          await apiFetch("/rag/documents", { method: "POST", json: { title, content, source: "ui_manual" } });
+          if (!title || !content) { showToast("Введите название и текст документа (или выберите файл)"); return; }
+          await apiFetch("/rag/documents", { method: "POST", json: { title, content, source: "knowledge_base" } });
         }
         e.target.reset();
         e.target.classList.add("hidden");
-        showToast("Документ загружен и проиндексирован в pgvector!");
+        showToast("Документ добавлен в базу знаний!");
         loadDocuments();
       } catch (err) {
         showToast("Ошибка загрузки: " + err.message);
       }
     });
 
-    // Router mode buttons
+    // AI Mode switching
     async function switchMode(mode) {
       try {
         await apiFetch("/routing-configs/mode", {
           method: "POST",
           json: { mode, local_model: state.localModelName }
         });
-        showToast(mode === "force_local" ? `Включена локальная модель (${state.localModelName})` : "Включён режим Cloud-First");
+        showToast(mode === "force_local" ? `Включена локальная модель (${state.localModelName})` : "Включены облачные модели");
         loadRouterStatus();
       } catch (err) {
         showToast("Ошибка переключения: " + err.message);

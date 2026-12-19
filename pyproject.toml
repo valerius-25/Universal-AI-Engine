@@ -17,6 +17,7 @@ dependencies = [
     "pyyaml>=6.0.2,<7.0.0",
     "python-multipart>=0.0.12,<1.0.0",
     "beautifulsoup4>=4.12.3,<5.0.0",
+    "pypdf>=5.0.0,<8.0.0",
 ]
 
 [project.optional-dependencies]

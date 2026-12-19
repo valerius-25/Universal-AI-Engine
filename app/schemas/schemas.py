@@ -231,6 +231,11 @@ class RAGQueryResponse(BaseModel):
     citations: list[dict[str, Any]]
     provider: str
     model_name: str
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+    execution_time_ms: int = 0
+    estimated_cost: float = 0.0
 
 
 class ConversationMessageResponse(BaseModel):

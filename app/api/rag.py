@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import io
+
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from pypdf import PdfReader
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -73,22 +76,68 @@ async def upload_document_file(
     session: AsyncSession = Depends(get_db_session),
 ) -> DocumentResponse:
     raw_bytes = await file.read()
-    try:
-        content = raw_bytes.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="MVP supports UTF-8 text/markdown/json/csv documents.",
-        ) from exc
+    filename = (file.filename or "").strip()
+    is_pdf = (
+        filename.lower().endswith(".pdf")
+        or (file.content_type or "").lower() == "application/pdf"
+        or raw_bytes.startswith(b"%PDF-")
+    )
+
+    extra_metadata: dict[str, int | str] = {}
+    if is_pdf:
+        try:
+            reader = PdfReader(io.BytesIO(raw_bytes))
+            page_blocks: list[str] = []
+            for idx, page in enumerate(reader.pages, start=1):
+                page_text = (page.extract_text() or "").strip()
+                if page_text:
+                    page_blocks.append(f"[Page {idx}]\n{page_text}")
+            content = "\n\n".join(page_blocks).strip()
+            extra_metadata["pdf_pages"] = len(reader.pages)
+        except Exception as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Failed to parse PDF file: {exc}",
+            ) from exc
+        if not content:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "No extractable text found in this PDF (it may be a scanned image without a text layer). "
+                    "Please upload a text-based PDF or convert it via OCR."
+                ),
+            )
+        doc_type = "application/pdf"
+    else:
+        try:
+            content = raw_bytes.decode("utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Supported formats: PDF (.pdf) and UTF-8 text/markdown/json/csv documents.",
+            ) from exc
+        doc_type = file.content_type or "text/plain"
 
     rag = get_rag_service()
     doc, chunks_count = await rag.ingest_document(
         session,
         tenant_id=auth.tenant_id,
-        title=title or (file.filename or "Uploaded Document"),
+        title=title or (filename or "Uploaded Document"),
         content=content,
-        source=source or (file.filename or "upload"),
-        doc_type=file.content_type or "text/plain",
+        source=source or (filename or "upload"),
+        doc_type=doc_type,
+        metadata=extra_metadata,
+    )
+    await record_audit_log(
+        session,
+        tenant_id=auth.tenant_id,
+        user_id=auth.user_id,
+        actor_type="user",
+        action="rag.document_uploaded",
+        resource_type="document",
+        resource_id=doc.id,
+        details={"title": doc.title, "doc_type": doc_type, "chunks": chunks_count, **extra_metadata},
+        ip_address=auth.ip_address,
     )
     await session.commit()
     resp = DocumentResponse.model_validate(doc)
@@ -166,6 +215,7 @@ async def query_rag(
             top_k=payload.top_k,
             force_local=payload.force_local_model,
             local_model_override=payload.local_model,
+            tenant_slug=auth.tenant_slug,
         )
     except LLMAllProvidersExhaustedError as exc:
         await session.commit()  # persist failed llm_usage_logs telemetry

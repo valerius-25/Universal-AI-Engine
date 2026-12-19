@@ -153,6 +153,17 @@ async def test_rag_ingest_and_direct_query(test_env):
     body = q_resp.json()
     assert body["citations"]
     assert any("Scanner Calibration" in c["title"] for c in body["citations"])
+    assert body["total_tokens"] > 0
+    assert body["execution_time_ms"] >= 0
+    assert isinstance(body["estimated_cost"], float)
+
+    # Tenant usage-summary endpoint aggregates real Cloud vs Local telemetry from llm_usage_logs
+    summary_resp = await client.get("/routing-configs/usage-summary", headers=headers)
+    assert summary_resp.status_code == 200
+    summary = summary_resp.json()
+    assert summary["cloud"]["calls"] >= 1
+    assert summary["cloud"]["total_tokens"] >= body["total_tokens"]
+    assert "execution_time_ms" in summary["local"]
 
 
 @pytest.mark.asyncio
@@ -464,6 +475,64 @@ async def test_lead_to_deal_pipeline_sales_does_not_pull_unrelated_crm_leads_whe
     assert sales_out["analysis"]["proposed_deal_stage"] is None
     assert sales_out["analysis"]["proposed_probability"] == 0
     assert "proposed_deal" not in sales_out
+
+
+def _make_minimal_pdf_bytes(text_line: str) -> bytes:
+    """Build a valid minimal single-page PDF 1.4 containing `text_line` for upload testing."""
+    safe = text_line.replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+    stream = f"BT /F1 12 Tf 72 720 Td ({safe}) Tj ET".encode("latin-1")
+    objs = [
+        b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+        b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+        b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n",
+        b"4 0 obj << /Length " + str(len(stream)).encode("ascii") + b" >> stream\n" + stream + b"\nendstream endobj\n",
+        b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = [0]
+    for obj in objs:
+        offsets.append(len(out))
+        out.extend(obj)
+    xref_pos = len(out)
+    out.extend(f"xref\n0 {len(objs) + 1}\n0000000000 65535 f \n".encode("ascii"))
+    for off in offsets[1:]:
+        out.extend(f"{off:010d} 00000 n \n".encode("ascii"))
+    out.extend(
+        f"trailer << /Size {len(objs) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
+    )
+    return bytes(out)
+
+
+@pytest.mark.asyncio
+async def test_rag_pdf_upload_extracts_text_and_returns_citations(test_env):
+    """Verify PDF files uploaded to POST /rag/documents/upload are parsed via pypdf and searchable via RAG."""
+    client = test_env["client"]
+    headers = test_env["acme_headers"]
+
+    pdf_bytes = _make_minimal_pdf_bytes("Schneider C16 Circuit Breaker warranty is 36 months for wholesale buyers.")
+    up_resp = await client.post(
+        "/rag/documents/upload",
+        headers=headers,
+        files={"file": ("electrical_warranty.pdf", pdf_bytes, "application/pdf")},
+        data={"title": "Electrical Warranty PDF"},
+    )
+    assert up_resp.status_code == 201, up_resp.text
+    doc = up_resp.json()
+    assert doc["title"] == "Electrical Warranty PDF"
+    assert doc["doc_type"] == "application/pdf"
+    assert doc["chunks_created"] >= 1
+    assert doc["metadata_json"].get("pdf_pages") == 1
+
+    q_resp = await client.post(
+        "/rag/query",
+        headers=headers,
+        json={"question": "How long is the Schneider C16 Circuit Breaker warranty?", "top_k": 3},
+    )
+    assert q_resp.status_code == 200
+    citations = q_resp.json()["citations"]
+    assert citations
+    assert any("Electrical Warranty PDF" in c["title"] for c in citations)
+
 
 
 

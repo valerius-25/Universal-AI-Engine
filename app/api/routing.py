@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.db.models import ModelRoutingConfig
+from app.db.models import LLMUsageLog, ModelRoutingConfig
 from app.db.session import get_db_session
 from app.llm.router import get_llm_router
 from app.schemas.schemas import (
@@ -147,3 +147,34 @@ async def get_configured_providers(
             {"provider": prov, "model": model} for prov, model in router_instance.backup_chain
         ],
     }
+
+
+@router.get("/usage-summary")
+async def get_tenant_usage_summary(
+    auth: AuthContext = Depends(require_permission("routing:read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict:
+    """Return real aggregated Cloud vs Local LLM telemetry from llm_usage_logs for the current tenant."""
+    stmt = (
+        select(
+            LLMUsageLog.provider,
+            func.count(LLMUsageLog.id),
+            func.coalesce(func.sum(LLMUsageLog.total_tokens), 0),
+            func.coalesce(func.sum(LLMUsageLog.execution_time_ms), 0),
+            func.coalesce(func.sum(LLMUsageLog.estimated_cost), 0.0),
+        )
+        .where(LLMUsageLog.tenant_id == auth.tenant_id, LLMUsageLog.status == "success")
+        .group_by(LLMUsageLog.provider)
+    )
+    rows = (await session.execute(stmt)).all()
+
+    cloud = {"calls": 0, "total_tokens": 0, "execution_time_ms": 0, "estimated_cost": 0.0}
+    local = {"calls": 0, "total_tokens": 0, "execution_time_ms": 0, "estimated_cost": 0.0}
+    for provider, calls, tokens, ms, cost in rows:
+        target = local if provider == "ollama" else cloud
+        target["calls"] += int(calls or 0)
+        target["total_tokens"] += int(tokens or 0)
+        target["execution_time_ms"] += int(ms or 0)
+        target["estimated_cost"] = round(target["estimated_cost"] + float(cost or 0.0), 6)
+
+    return {"cloud": cloud, "local": local}
