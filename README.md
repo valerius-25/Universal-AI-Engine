@@ -98,70 +98,128 @@ TEST_DATABASE_URL=postgresql+asyncpg://agent_engine:agent_engine@localhost:5432/
 
 ## Архитектура
 
-Подробный сравнительный анализ моделей (Gemini, Groq, OpenRouter, Local Ollama), живые замеры скорости/токенов/Function Calling и расчёт себестоимости см. в [MODEL_BENCHMARK_REPORT.md](MODEL_BENCHMARK_REPORT.md).
+Подробный сравнительный анализ моделей (Gemini, Groq, OpenRouter, Local Ollama), живые замеры скорости/токенов/Function Calling и расчёт себестоимости см. в [MODEL_BENCHMARK_REPORT.md](MODEL_BENCHMARK_REPORT.md).  
+Отчёт по метрикам качества скоринга лидов (45 размеченных лидов, Precision/Recall/F1) и кросс-языкового RAG-поиска (Top-1 / MRR) см. в [EVALUATION_REPORT.md](EVALUATION_REPORT.md).
 
 ```mermaid
 flowchart TB
-    Client["REST Client / Swagger / Postman (X-API-Key, Idempotency-Key)"]
-    API["FastAPI Layer (Auth, RBAC, Prompt-Injection Guard, Audit Logs)"]
-    Orch["DAG Orchestrator (Kahn Cycle Check, max_steps, asyncio.gather, Retry/Timeout, Resume, HITL)"]
-    Agents["4 Agents: customer_search | sales | support | analytics"]
-    Router["Config-Driven LLM Router (Cloud-First -> Backups -> Local Emergency)"]
-    RAG["RAG & Memory Service (Chunking, Embeddings, Citations)"]
-    Cloud["Primary Global Cloud API (OpenAI / Gemini / DeepSeek)"]
-    Backup["Backup Cloud APIs (Groq / OpenRouter :free)"]
-    Ollama["Local Ollama llama-3.1-8B (Emergency / Admin Override)"]
-    DB[("PostgreSQL 16 + pgvector (17 tenant-isolated tables)")]
+    subgraph Entry["1. Вход клиентов (Client Entrypoints)"]
+        WebUI["Web UI — AI Business Studio (/)<br/>ChatGPT-чат (Markdown) · Поиск · HITL · CRM · PDF"]
+        Swagger["Swagger REST API (/docs)<br/>Authorize · Create Company · DAG Visualizer"]
+        TenantsAPI["Self-Service Onboarding<br/>POST /tenants (без ключа, rate-limit 20/ч)"]
+    end
 
-    Client --> API
-    API --> Orch
-    API --> RAG
-    API --> DB
-    Orch --> Agents
-    Agents --> Router
-    Agents --> RAG
-    Agents --> DB
-    Router --> Cloud
-    Router -. "429 / 402 / error" .-> Backup
-    Router -. "emergency / admin override" .-> Ollama
-    Router --> DB
-    RAG --> DB
+    subgraph Security["2. FastAPI & Security Gate"]
+        Auth["Auth + RBAC + PostgreSQL RLS<br/>X-API-Key -> role -> set_config(current_tenant_id)"]
+        Guard["Security Guard & Idempotency<br/>Prompt-Injection (EN/RU/HY) · Cross-Tenant (403) · Audit Logs"]
+    end
+
+    subgraph Core["3. DAG Orchestrator, 4 Агента и RAG / PDF"]
+        Orch["DAG Orchestrator (engine.py)<br/>Kahn Cycle Check · Parallel Waves (asyncio.gather)<br/>Background 202 · Retry/Timeout · Resume · Crash Recovery"]
+        HITL["Human-in-the-Loop (HITL)<br/>waiting_confirmation -> pending_actions<br/>POST /actions/{id}/decision (approve / reject)"]
+
+        Search["Customer Search Agent<br/>OSM Overpass -> Nominatim -> DDG<br/>Дедуп доменов · сверка CRM · Bulk HITL"]
+        Sales["Sales Agent<br/>Relevance Scoring (0-100) · Fit Verdict<br/>Function Calling · Deal & Callback HITL"]
+        Support["Support Agent<br/>Hybrid RAG + Citations · Memory<br/>Function Calling · Task HITL"]
+        Analytics["Analytics Agent<br/>Deterministic won-only SQL/Python<br/>Точный MoM % · Partial Month · Insights"]
+
+        RAG["RAG + PDF + Memory Service<br/>pypdf / md / csv · 384-dim HY/RU/EN<br/>Hybrid pgvector &lt;=&gt; + IDF · Platform Guide"]
+    end
+
+    subgraph LLM["4. Config-Driven LLM Router (Auto-Failover & Telemetry)"]
+        Router["LLM Router (YAML + DB Config)<br/>Parallel Cloud Spread · llm_usage_logs · 503 Guard"]
+        P1["1. Primary Cloud<br/>Gemini 3.5 Flash Lite"]
+        P2["2. Backup #1<br/>Groq (gpt-oss-120b)"]
+        P3["3. Backup #2<br/>OpenRouter (:free)"]
+        P4["4. Local Fallback / Admin<br/>Ollama (qwen3.5:4b, $0)"]
+    end
+
+    subgraph Data["5. PostgreSQL 16 + pgvector + FORCE RLS (17 таблиц)"]
+        DBCore[("Core, Tasks & Telemetry<br/>8 tables")]
+        DBCRM[("CRM Entities (RLS)<br/>6 tables")]
+        DBRAG[("pgvector & Memory (RLS)<br/>3 tables")]
+    end
+
+    WebUI --> Auth
+    Swagger --> Auth
+    WebUI --> TenantsAPI
+    Swagger --> TenantsAPI
+    TenantsAPI --> DBCore
+    Auth --> Guard
+
+    Guard -- "POST /tasks" --> Orch
+    Guard -- "POST /rag/query & upload" --> RAG
+    Guard -- "CRM CRUD" --> DBCRM
+
+    Orch --> Search
+    Orch --> Sales
+    Orch --> Support
+    Orch --> Analytics
+    Orch <--> HITL
+
+    Search -- "depends_on (leads)" --> Sales
+    Analytics -. "parallel wave" .-> Sales
+    Support <--> RAG
+
+    Search --> Router
+    Sales --> Router
+    Support --> Router
+    Analytics --> Router
+    RAG --> Router
+
+    Router --> P1
+    P1 -. "429 / 402 / timeout" .-> P2
+    P2 -. "failover" .-> P3
+    P3 -. "emergency" .-> P4
+    Router -. "admin force_local" .-> P4
+
+    Router --> DBCore
+    Orch --> DBCore
+    Search --> DBCRM
+    Sales --> DBCRM
+    Analytics --> DBCRM
+    RAG --> DBRAG
 ```
 
 ```text
 app/
-├── main.py                  # FastAPI entrypoint + lifespan (init_db, optional auto-seed)
+├── main.py                  # FastAPI entrypoint, CORS, / (Web UI), /docs (Dark Swagger), crash recovery
 ├── config.py                # Pydantic Settings + YAML defaults loader
+├── frontend/
+│   └── index.html           # Встроенный клиентский Web UI (ChatGPT-чат с Markdown, Поиск, HITL, CRM, PDF, Настройки ИИ)
 ├── db/
-│   ├── session.py           # Async SQLAlchemy 2.0 engine & session_factory
-│   ├── types.py             # EmbeddingVector: native pgvector VECTOR(384) on PG, JSON on SQLite
-│   └── models.py            # 17 таблиц с tenant_id изоляцией
+│   ├── session.py           # Async SQLAlchemy 2.0 pool, safe RLS reset (rollback/invalidate), migrations
+│   ├── types.py             # EmbeddingVector: native pgvector VECTOR(384) + <=> comparator on PG, JSON on SQLite
+│   └── models.py            # 17 таблиц с tenant_id изоляцией и FORCE ROW LEVEL SECURITY
 ├── llm/
-│   ├── providers.py         # OllamaProvider, OpenAICompatibleProvider, MockLLMProvider
-│   └── router.py            # Config-driven LLMRouter (DB -> YAML -> env), retry/fallback, llm_usage_logs
+│   ├── providers.py         # OpenAICompatibleProvider (Gemini/Groq/OpenRouter), OllamaProvider (qwen3.5:4b), Mock
+│   └── router.py            # Config-driven LLMRouter (DB -> YAML -> env), parallel spread, failover, llm_usage_logs
 ├── orchestrator/
 │   ├── dag.py               # Kahn's topological sort, cycle detection, max_steps, preset DAGs
-│   └── engine.py            # Parallel wave execution (asyncio.gather), retry/timeout, resume, HITL
+│   └── engine.py            # Parallel waves (asyncio.gather), 202 background, retry/timeout, resume, HITL
 ├── agents/
 │   ├── base.py              # BaseAgent contract & AgentExecutionContext
 │   ├── tools.py             # Bounded Function Calling ToolLoopRunner (RBAC + multi-turn tools)
-│   ├── customer_search.py   # OpenStreetMap Overpass API + DuckDuckGo + site parser + CRM cross-check + bulk HITL
-│   ├── sales.py             # Lead scoring + callback discovery + Function Calling + HITL Deal/Task creation
+│   ├── customer_search.py   # OSM Overpass -> Nominatim -> DuckDuckGo + domain dedup + CRM cross-check + bulk HITL
+│   ├── sales.py             # Relevance-aware lead scoring (HY/RU/EN) + Function Calling + HITL Deal/Callback creation
 │   ├── support.py           # Hybrid RAG (pgvector + IDF) + Function Calling + citations + memory + HITL task
 │   └── analytics.py         # Deterministic won-only SQL KPI aggregation + partial month + LLM insights
 ├── rag/
-│   ├── embeddings.py        # Local hash n-gram embeddings (RU/EN) + Ollama/OpenAI adapters
-│   └── service.py           # Chunking, pgvector cosine distance / SQLite fallback, memory
+│   ├── embeddings.py        # Multi-language n-gram embeddings (HY/RU/EN) + Ollama/OpenAI adapters
+│   └── service.py           # Chunking, pgvector cosine distance + IDF rerank, memory, built-in platform guide
 ├── security/
-│   ├── auth.py              # X-API-Key / Bearer multi-tenant AuthContext
+│   ├── auth.py              # X-API-Key / Bearer multi-tenant AuthContext + OpenAPI Authorize
 │   ├── rbac.py              # User roles (admin/manager/agent/viewer) + AGENT_PERMISSIONS matrix
-│   ├── guard.py             # Prompt injection detector (EN/RU) + web text sanitizer
+│   ├── guard.py             # Prompt injection detector (EN/RU/HY) + cross-tenant blocker + web sanitizer
 │   └── audit.py             # Audit log recorder
 └── api/
-    ├── tasks.py             # /tasks, /tasks/{id}, /tasks/{id}/resume, /tasks/{id}/stats, /actions/{id}/decision
-    ├── routing.py           # /routing-configs (динамическая смена моделей без правки кода)
-    ├── rag.py               # /rag/documents, /rag/documents/upload, /rag/query, /rag/sessions/{id}/messages
-    └── crm.py               # /crm/{customers,leads,deals,tasks,messages,sales-history}, /audit-logs
+    ├── tenants.py           # Self-service POST /tenants (без ключа), /tenants/me, /tenants/me/users
+    ├── tasks.py             # /tasks, /tasks/{id}/dag, /tasks/{id}/resume, /tasks/{id}/stats, /actions/{id}/decision
+    ├── routing.py           # /routing-configs, /mode, /providers, /usage-summary
+    ├── rag.py               # /rag/documents, /rag/documents/upload (.pdf via pypdf, .md, .csv), /rag/query
+    ├── crm.py               # /crm/{customers,leads,deals,tasks,messages,sales-history}, /audit-logs
+    ├── dag_widget.py        # Встроенный SVG DAG Visualizer для Swagger UI
+    └── tenant_widget.py     # Кнопка Create Company рядом с Authorize в Swagger UI
 ```
 
 ### Ключевые механизмы
@@ -171,7 +229,7 @@ app/
      1. Главный облачный API (`openai_compatible`: OpenAI / Gemini / DeepSeek).
      2. Запасной облачный API #1 (`cloud_backup_1`, например Groq Free Tier) — подключается автоматически при ошибке, таймауте, `429` или `402`.
      3. Запасной облачный API #2 (`cloud_backup_2`, например OpenRouter `:free`) — подключается автоматически, если запасной #1 тоже недоступен.
-     4. Локальная Ollama (`llama-3.1-8B`) — **только в крайнем случае** (когда все облачные API недоступны/кончились токены) **либо по явному запросу админа**.
+     4. Локальная Ollama (`qwen3.5:4b`) — **только в крайнем случае** (когда все облачные API недоступны/кончились токены) **либо по явному запросу админа**.
      5. Если недоступны абсолютно все модели (и `ALLOW_MOCK_FALLBACK=false`), система **не выдумывает фейковый ответ**, а честно возвращает `"AI models are currently overloaded. Your request will be processed later."` (статус задачи `deferred` для последующего `/tasks/{id}/resume`, или HTTP `503` для `/rag/query`).
    - **Команды админа для запуска на локальной модели (`admin` only)**:
      - На одну задачу: `"force_local_model": true` в `POST /tasks` или `POST /rag/query`.
@@ -235,9 +293,9 @@ curl -X PUT http://localhost:8000/routing-configs \
   -d '{
     "agent_name": "support",
     "primary_provider": "ollama",
-    "primary_model": "llama-3.1-8B",
+    "primary_model": "qwen3.5:4b",
     "fallback_provider": "openai_compatible",
-    "fallback_model": "gpt-4o-mini",
+    "fallback_model": "gemini-3.5-flash-lite",
     "max_retries": 1
   }'
 ```

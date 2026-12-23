@@ -71,19 +71,160 @@ def _parse_json_safely(raw: str) -> dict[str, Any]:
         return {"summary": text[:500]}
 
 
-def score_lead_dict(lead: dict[str, Any]) -> int:
-    score = 35
-    if lead.get("email"):
-        score += 20
-    if lead.get("phone"):
-        score += 15
-    if lead.get("website"):
-        score += 15
-    if lead.get("industry"):
+_INDUSTRY_FAMILIES: dict[str, tuple[str, ...]] = {
+    "electrical_hardware": (
+        "electrical", "hardware", "doityourself", "lighting", "trade", "tools", "construction", "contractor",
+        "электр", "строймат", "строител", "хозтовар", "инструмент", "узо", "выключател", "розет", "автомат", "монтаж", "кабел", "освещен",
+        "էլեկտր", "շինանյութ", "շինարար", "գործիք", "լուսավոր",
+    ),
+    "dentistry_medical": (
+        "dentist", "dental", "dentistry", "implant", "ortho", "stomatolog", "clinic", "medical", "hospital", "pharmacy",
+        "стоматолог", "клиник", "медиц", "имплант", "аптек", "автоклав",
+        "ատամնաբուժ", "ստոմատոլոգ", "կլինիկ", "բժշկ", "դեղատուն",
+    ),
+    "saas_it_b2b": (
+        "saas", "software", "fintech", "finops", "cloud", "telemetry", "analytics", "crm", "erp", "logistics", "supply chain",
+        "логистик", "софт", "разработ", "облачн", "телеметр",
+        "ծրագր", "լոգիստիկ",
+    ),
+    "hospitality_food": (
+        "restaurant", "cafe", "coffee", "bakery", "hotel", "hostel", "hospitality", "bar", "grocery", "supermarket",
+        "ресторан", "кафе", "кофейн", "отел", "гостиниц", "пекарн", "продукт",
+        "ռեստորան", "սրճարան", "հյուրանոց",
+    ),
+    "beauty_personal": (
+        "beauty", "salon", "hairdresser", "barbershop", "spa", "nails", "cosmetic", "fitness", "gym",
+        "салон", "красот", "парикмахер", "барбер", "спа", "фитнес",
+        "գեղեցկ", "վարսավիր",
+    ),
+}
+
+_ARMENIA_CITIES = ("yerevan", "gyumri", "vanadzor", "dilijan", "abovyan", "vagharshapat", "kapan", "armenia", "ереван", "гюмри", "ванадзор", "дилижан", "армени", "երևան", "գյումրի", "վանաձոր", "հայաստան")
+_B2B_INTENT_TOKENS = (
+    "wholesale", "b2b", "enterprise", "network", "group", "llc", "ltd", "corp", "systems", "center", "clinic", "studio", "tools", "tender",
+    "опт", "сеть", "компани", "ооо", "зао", "тендер", "поставк", "дистриб", "подряд",
+    "մեծածախ", "ցանց", "սպը", "ընկեր", "կենտրոն", "կլինիկ",
+)
+
+
+def _detect_industry_families(text: str) -> set[str]:
+    low = (text or "").lower()
+    matched: set[str] = set()
+    for family, keywords in _INDUSTRY_FAMILIES.items():
+        if any(kw in low for kw in keywords):
+            matched.add(family)
+    return matched
+
+
+def _city_matches(lead_city: str, target_city: str) -> bool:
+    lc = (lead_city or "").strip().lower()
+    tc = (target_city or "").strip().lower()
+    if not lc or not tc:
+        return False
+    if tc in lc or lc in tc:
+        return True
+    # Any Armenian city matches target "Armenia" / "Армения" / "Հայաստան"
+    if any(k in tc for k in ("armenia", "армени", "հայաստան")) and any(c in lc for c in _ARMENIA_CITIES):
+        return True
+    # Transliterated Yerevan aliases
+    yerevan_aliases = ("yerevan", "ереван", "երևան")
+    if any(a in tc for a in yerevan_aliases) and any(a in lc for a in yerevan_aliases):
+        return True
+    return False
+
+
+def score_lead_dict(
+    lead: dict[str, Any],
+    *,
+    target_industry: str | None = None,
+    target_city: str | None = None,
+    offer_text: str | None = None,
+) -> int:
+    """Deterministic, explainable B2B lead scorer (0–100).
+
+    - Without target context: scores contactability & profile completeness (backward-compatible).
+    - With target_industry / target_city / offer_text: combines contactability (0-35),
+      industry/offer relevance (0-40, with mismatch penalty), geography fit (0-15), and B2B intent (0-10).
+    """
+    email = str(lead.get("email") or "").strip()
+    phone = str(lead.get("phone") or "").strip()
+    website = str(lead.get("website") or "").strip()
+    industry = str(lead.get("industry") or "").strip()
+    city = str(lead.get("city") or "").strip()
+    company_name = str(lead.get("company_name") or "").strip()
+    notes = str(lead.get("notes") or lead.get("snippet") or "").strip()
+    estimated_amount = float(lead.get("estimated_amount") or 0.0)
+
+    has_target_context = bool((target_industry or "").strip() or (offer_text or "").strip())
+    if not has_target_context:
+        score = 35
+        if email:
+            score += 20
+        if phone:
+            score += 15
+        if website:
+            score += 15
+        if industry:
+            score += 10
+        if city:
+            score += 5
+        return min(100, score)
+
+    # 1. Contactability (max 35)
+    score = 0
+    if email:
+        score += 14 if not email.lower().startswith("info@") else 11
+    if phone:
+        score += 12
+    if website:
+        is_map_only = "openstreetmap.org" in website.lower()
+        score += 4 if is_map_only else 9
+
+    # 2. Industry & Offer Fit (max 40; mismatch penalty prevents false positives!)
+    target_blob = f"{target_industry or ''} {offer_text or ''}"
+    lead_blob = f"{company_name} {industry} {notes}"
+    target_families = _detect_industry_families(target_blob)
+    lead_families = _detect_industry_families(lead_blob)
+
+    if target_families and lead_families:
+        if target_families & lead_families:
+            score += 36
+            # Bonus for explicit keyword overlap with offer/industry text
+            target_tokens = {
+                t for t in re.findall(r"[0-9a-zA-Zа-яА-ЯёЁ\u0531-\u0556\u0561-\u0587]{4,}", target_blob.lower())
+            }
+            if any(tok in lead_blob.lower() for tok in target_tokens):
+                score += 4
+        else:
+            # Clear domain mismatch (e.g., Beauty Salon / Dentistry when selling Electrical Hardware)
+            score -= 25
+    elif target_industry and industry and (
+        target_industry.lower() in industry.lower() or industry.lower() in target_industry.lower()
+    ):
+        score += 35
+    else:
+        target_tokens = {
+            t for t in re.findall(r"[0-9a-zA-Zа-яА-ЯёЁ\u0531-\u0556\u0561-\u0587]{4,}", target_blob.lower())
+        }
+        hits = sum(1 for tok in target_tokens if tok in lead_blob.lower())
+        score += min(28, hits * 10)
+
+    # 3. Geography Fit (max 15)
+    if target_city and target_city.strip():
+        if _city_matches(city, target_city):
+            score += 15
+        elif not city:
+            score += 4
+    elif city:
         score += 10
-    if lead.get("city"):
-        score += 5
-    return min(100, score)
+
+    # 4. Commercial / B2B Intent Signal (max 10)
+    if estimated_amount >= 1000:
+        score += 6
+    if any(tok in lead_blob.lower() for tok in _B2B_INTENT_TOKENS):
+        score += 4
+
+    return max(0, min(100, score))
 
 
 def _parse_as_of_date(raw: str | None) -> datetime:
@@ -177,8 +318,18 @@ class SalesAgent(BaseAgent):
                 }
             )
 
+        offer_description = ctx.input_data.get("offer_description") or ctx.task_input.get("offer_description")
+        target_industry = ctx.input_data.get("industry") or ctx.task_input.get("industry")
+        target_city = ctx.input_data.get("city") or ctx.task_input.get("city")
+        scoring_offer_text = offer_description or (ctx.goal if target_industry else None)
+
         for item in candidate_leads:
-            item_score = score_lead_dict(item)
+            item_score = score_lead_dict(
+                item,
+                target_industry=target_industry,
+                target_city=target_city,
+                offer_text=scoring_offer_text,
+            )
             scored_leads.append(
                 {
                     "lead_id": item.get("lead_id"),
@@ -228,8 +379,6 @@ class SalesAgent(BaseAgent):
                 for s in recent_sales
             ],
         }
-
-        offer_description = ctx.input_data.get("offer_description") or ctx.task_input.get("offer_description")
 
         if scored_leads:
             sales_system_prompt = (

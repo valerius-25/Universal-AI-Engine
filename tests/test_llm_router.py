@@ -71,7 +71,7 @@ async def test_emergency_fallback_to_local_ollama_only_when_all_clouds_fail(test
     headers = test_env["acme_headers"]
     router = test_env["router"]
 
-    # Primary + Backup #1 + Backup #2 all fail -> emergency fallback to local Ollama `llama-3.1-8B`
+    # Primary + Backup #1 + Backup #2 all fail -> emergency fallback to local Ollama `qwen3.5:4b`
     router.register_provider("openai_compatible", AlwaysFailProvider("openai_compatible", "402 credits empty"))
     router.register_provider("cloud_backup_1", AlwaysFailProvider("cloud_backup_1", "429 Groq TPM limit"))
     router.register_provider("cloud_backup_2", AlwaysFailProvider("cloud_backup_2", "429 OpenRouter cap"))
@@ -81,7 +81,7 @@ async def test_emergency_fallback_to_local_ollama_only_when_all_clouds_fail(test
         headers=headers,
         json={
             "title": "Emergency Local Ollama Fallback",
-            "goal": "Fall back to local llama-3.1-8B when all cloud APIs fail",
+            "goal": "Fall back to local qwen3.5:4b when all cloud APIs fail",
             "task_type": "sales_analytics_report",
         },
     )
@@ -174,7 +174,7 @@ async def test_admin_force_local_override_and_mode_switch_rbac(test_env):
         headers=admin,
         json={
             "title": "Admin Local Override Task",
-            "goal": "Run privately on local llama-3.1-8B",
+            "goal": "Run privately on local qwen3.5:4b",
             "task_type": "sales_analytics_report",
             "force_local_model": True,
         },
@@ -194,7 +194,7 @@ async def test_admin_force_local_override_and_mode_switch_rbac(test_env):
     sw_local = await client.post(
         "/routing-configs/mode",
         headers=admin,
-        json={"mode": "force_local", "local_model": "llama-3.1-8B"},
+        json={"mode": "force_local", "local_model": "qwen3.5:4b"},
     )
     assert sw_local.status_code == 200
     assert sw_local.json()["primary_provider"] == "ollama"

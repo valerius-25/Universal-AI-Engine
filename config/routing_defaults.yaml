@@ -4,7 +4,7 @@
 #   1. Primary Global Cloud API (`openai_compatible`, e.g. OpenAI / Gemini / DeepSeek)
 #   2. Backup Cloud API #1 (`cloud_backup_1`, e.g. Groq free tier) — automatic on 429/402/5xx/timeout
 #   3. Backup Cloud API #2 (`cloud_backup_2`, e.g. OpenRouter :free) — automatic on 429/402/5xx/timeout
-#   4. Local Ollama (`ollama` / `llama-3.1-8B`) — ONLY as emergency fallback OR via Admin override!
+#   4. Local Ollama (`ollama` / `qwen3.5:4b`) — ONLY as emergency fallback OR via Admin override!
 #
 # If ALL providers fail and ALLOW_MOCK_FALLBACK=false (production default),
 # the engine returns: "AI models are currently overloaded. Your request will be processed later."
@@ -13,7 +13,7 @@ default:
   primary_provider: openai_compatible
   primary_model: gemini-3.5-flash-lite
   fallback_provider: ollama
-  fallback_model: llama-3.1-8B
+  fallback_model: qwen3.5:4b
   temperature: 0.2
   max_tokens: 1200
   timeout_seconds: 30
@@ -24,7 +24,7 @@ agents:
     primary_provider: openai_compatible
     primary_model: gemini-3.5-flash-lite
     fallback_provider: ollama
-    fallback_model: llama-3.1-8B
+    fallback_model: qwen3.5:4b
     temperature: 0.1
     max_tokens: 1200
     timeout_seconds: 25
@@ -34,7 +34,7 @@ agents:
     primary_provider: openai_compatible
     primary_model: gemini-3.5-flash-lite
     fallback_provider: ollama
-    fallback_model: llama-3.1-8B
+    fallback_model: qwen3.5:4b
     temperature: 0.2
     max_tokens: 1400
     timeout_seconds: 30
@@ -44,7 +44,7 @@ agents:
     primary_provider: openai_compatible
     primary_model: gemini-3.5-flash-lite
     fallback_provider: ollama
-    fallback_model: llama-3.1-8B
+    fallback_model: qwen3.5:4b
     temperature: 0.15
     max_tokens: 1200
     timeout_seconds: 30
@@ -54,7 +54,7 @@ agents:
     primary_provider: openai_compatible
     primary_model: gemini-3.5-flash-lite
     fallback_provider: ollama
-    fallback_model: llama-3.1-8B
+    fallback_model: qwen3.5:4b
     temperature: 0.1
     max_tokens: 1600
     timeout_seconds: 35

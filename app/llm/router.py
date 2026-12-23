@@ -3,7 +3,7 @@
 Supports:
 - Dynamic DB overrides (`model_routing_configs`) per tenant / agent / task_type without code edits.
 - Automatic multi-tier failover: Primary Cloud -> Backup Cloud #1 (e.g. Groq) -> Backup Cloud #2 (e.g. OpenRouter) -> Local Ollama.
-- Explicit Admin override (`force_local=True`) to route a task directly to the local Ollama model (`llama-3.1-8B`).
+- Explicit Admin override (`force_local=True`) to route a task directly to the local Ollama model (`qwen3.5:4b`).
 - Clean overloaded message (`LLMAllProvidersExhaustedError`) instead of fake AI output when all providers fail.
 - Full telemetry logging in `llm_usage_logs`.
 """
@@ -285,7 +285,7 @@ class LLMRouter:
             for b_prov, b_model in self.backup_chain:
                 _add(b_prov, b_model, 0, True)
 
-        # 3. Configured final fallback (typically local `ollama` / `llama-3.1-8B` as emergency last resort)
+        # 3. Configured final fallback (typically local `ollama` / `qwen3.5:4b` as emergency last resort)
         _add(route.fallback_provider, route.fallback_model, 0, True)
 
         # 4. Optional deterministic mock ONLY when explicitly enabled (e.g. automated pytest)

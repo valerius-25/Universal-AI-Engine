@@ -53,7 +53,7 @@
 | **`analytics` (отчёты, инсайты по CRM)** | **Gemini Flash Lite** / **GPT-4o-mini** | Groq `gpt-oss-120b` → OpenRouter → Ollama | Чёткий деловой стиль на армянском и стабильный структурированный JSON. |
 | **`sales` (скоринг, Function Calling, callback-задачи)** | **Groq (`openai/gpt-oss-120b`)** или **GPT-4o-mini** | Gemini Flash Lite → OpenRouter → Ollama | Самый быстрый `Function Calling` (539 мс), отлично работает параллельно с Gemini. |
 | **`customer_search` (нормализация найденных лидов)** | **Groq (`openai/gpt-oss-120b`)** | Gemini Flash Lite → OpenRouter → Ollama | Быстрая обработка больших списков, разгружает квоту главного API. |
-| **Конфиденциальные задачи (NDA / Admin Override)** | **Local Ollama (`qwen3:8b` / `llama-3.1-8B`)** | — (данные не покидают контур) | Принудительный запуск админом (`force_local_model=true` или `POST /routing-configs/mode`). |
+| **Конфиденциальные задачи (NDA / Admin Override)** | **Local Ollama (`qwen3.5:4b`)** | — (данные не покидают контур) | Принудительный запуск админом (`force_local_model=true` или `POST /routing-configs/mode`). |
 
 ---
 

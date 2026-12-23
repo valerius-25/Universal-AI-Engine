@@ -534,6 +534,45 @@ async def test_rag_pdf_upload_extracts_text_and_returns_citations(test_env):
     assert any("Electrical Warranty PDF" in c["title"] for c in citations)
 
 
+def test_relevance_aware_lead_scoring_rejects_wrong_industry_even_with_full_contacts():
+    """Verify upgraded lead scoring penalizes wrong-industry leads even when contacts are 100% complete."""
+    from app.agents.sales import score_lead_dict
+
+    electrical_lead = {
+        "company_name": "Total Tools Armenia",
+        "industry": "Electrical & Hardware",
+        "city": "Yerevan",
+        "email": "b2b@totaltools.am",
+        "phone": "+374 33 221400",
+        "website": "https://totaltools.am",
+        "notes": "Оптовые закупки электроинструмента и УЗО",
+    }
+    wrong_industry_lead = {
+        "company_name": "Ararat Smile Dental Clinic",
+        "industry": "Dentistry",
+        "city": "Yerevan",
+        "email": "info@araratsmile.am",
+        "phone": "+374 10 521-400",
+        "website": "https://araratsmile.am",
+    }
+
+    s_good = score_lead_dict(
+        electrical_lead,
+        target_industry="Electrical & Hardware",
+        target_city="Armenia",
+        offer_text="Оптовые поставки электротоваров: розетки, автоматы, УЗО",
+    )
+    s_bad = score_lead_dict(
+        wrong_industry_lead,
+        target_industry="Electrical & Hardware",
+        target_city="Armenia",
+        offer_text="Оптовые поставки электротоваров: розетки, автоматы, УЗО",
+    )
+    assert s_good >= 80
+    assert s_bad < 50
+
+
+
 
 
 

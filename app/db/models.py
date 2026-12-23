@@ -83,10 +83,10 @@ class ModelRoutingConfig(Base):
     tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), nullable=False)
     agent_name: Mapped[str] = mapped_column(String(64), nullable=False)  # e.g. default, sales, support, analytics, customer_search
     task_type: Mapped[str | None] = mapped_column(String(64), nullable=True)  # optional finer-grained override
-    primary_provider: Mapped[str] = mapped_column(String(64), default="ollama", nullable=False)
-    primary_model: Mapped[str] = mapped_column(String(128), default="llama-3.1-8B", nullable=False)
-    fallback_provider: Mapped[str | None] = mapped_column(String(64), default="openai_compatible", nullable=True)
-    fallback_model: Mapped[str | None] = mapped_column(String(128), default="gpt-4o-mini", nullable=True)
+    primary_provider: Mapped[str] = mapped_column(String(64), default="openai_compatible", nullable=False)
+    primary_model: Mapped[str] = mapped_column(String(128), default="gemini-3.5-flash-lite", nullable=False)
+    fallback_provider: Mapped[str | None] = mapped_column(String(64), default="ollama", nullable=True)
+    fallback_model: Mapped[str | None] = mapped_column(String(128), default="qwen3.5:4b", nullable=True)
     temperature: Mapped[float] = mapped_column(Float, default=0.2, nullable=False)
     max_tokens: Mapped[int] = mapped_column(Integer, default=1200, nullable=False)
     timeout_seconds: Mapped[float] = mapped_column(Float, default=30.0, nullable=False)

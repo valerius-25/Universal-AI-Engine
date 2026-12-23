@@ -97,7 +97,7 @@ async def test_rbac_enforcement_for_viewer_role(test_env):
         await client.put(
             "/routing-configs",
             headers=viewer,
-            json={"agent_name": "sales", "primary_model": "llama-3.1-8B"},
+            json={"agent_name": "sales", "primary_model": "qwen3.5:4b"},
         )
     ).status_code == 403
 

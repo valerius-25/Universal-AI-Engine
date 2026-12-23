@@ -39,7 +39,7 @@ class Settings(BaseSettings):
 
     # 4. Local Ollama (LAST RESORT emergency fallback OR Admin explicit override)
     ollama_base_url: str = "http://localhost:11434"
-    ollama_default_model: str = "llama-3.1-8B"
+    ollama_default_model: str = "qwen3.5:4b"
     ollama_embedding_model: str = ""
 
     # Production behavior when ALL providers fail:

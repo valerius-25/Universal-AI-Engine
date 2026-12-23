@@ -55,13 +55,25 @@ async def enable_db_rls_bypass(session: AsyncSession) -> None:
 
 
 async def reset_db_tenant_context(session: AsyncSession) -> None:
-    """Clear session-level RLS GUCs before returning a pooled connection."""
+    """Safely clear session-level RLS GUCs before returning a pooled connection.
+
+    Rolls back any failed/open transaction first so `set_config` cannot fail with
+    `InFailedSqlTransaction`. If resetting still fails, invalidates the connection so
+    a connection carrying stale tenant context is NEVER returned to the pool.
+    """
     if session.bind is not None and session.bind.dialect.name == "postgresql":
         try:
+            if session.in_transaction():
+                await session.rollback()
             await session.execute(text("SELECT set_config('app.current_tenant_id', '', false)"))
             await session.execute(text("SELECT set_config('app.bypass_rls', 'off', false)"))
+            await session.commit()
         except Exception:
-            pass
+            try:
+                conn = await session.connection()
+                await conn.invalidate()
+            except Exception:
+                pass
 
 
 class DatabaseManager:
@@ -69,14 +81,25 @@ class DatabaseManager:
         settings = get_settings()
         self.database_url = database_url or settings.database_url
         connect_args = {}
+        engine_kwargs: dict[str, object] = {
+            "echo": False,
+            "future": True,
+            "pool_pre_ping": True,
+        }
         if self.database_url.startswith("sqlite"):
             connect_args = {"check_same_thread": False}
+        else:
+            engine_kwargs.update(
+                {
+                    "pool_size": 10,
+                    "max_overflow": 20,
+                    "pool_recycle": 1800,
+                }
+            )
         self.engine: AsyncEngine = create_async_engine(
             self.database_url,
-            echo=False,
-            future=True,
-            pool_pre_ping=True,
             connect_args=connect_args,
+            **engine_kwargs,
         )
         self.session_factory: async_sessionmaker[AsyncSession] = async_sessionmaker(
             bind=self.engine,

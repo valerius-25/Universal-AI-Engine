@@ -38,7 +38,7 @@ class TaskCreateRequest(BaseModel):
     )
     force_local_model: bool = Field(
         default=False,
-        description="Admin-only flag: route this task directly to the local Ollama model (e.g. llama-3.1-8B).",
+        description="Admin-only flag: route this task directly to the local Ollama model (e.g. qwen3.5:4b).",
     )
     local_model: str | None = Field(
         default=None,
@@ -151,9 +151,9 @@ class RoutingConfigUpsertRequest(BaseModel):
     agent_name: str = Field(..., min_length=1, max_length=64)
     task_type: str | None = Field(default=None, max_length=64)
     primary_provider: str = Field(default="openai_compatible", max_length=64)
-    primary_model: str = Field(default="gpt-4o-mini", max_length=128)
+    primary_model: str = Field(default="gemini-3.5-flash-lite", max_length=128)
     fallback_provider: str | None = Field(default="ollama", max_length=64)
-    fallback_model: str | None = Field(default="llama-3.1-8B", max_length=128)
+    fallback_model: str | None = Field(default="qwen3.5:4b", max_length=128)
     temperature: float = Field(default=0.2, ge=0.0, le=2.0)
     max_tokens: int = Field(default=1200, ge=64, le=16000)
     timeout_seconds: float = Field(default=30.0, gt=0.5, le=300.0)

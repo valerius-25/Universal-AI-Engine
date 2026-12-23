@@ -44,7 +44,7 @@ services:
       BACKUP_LLM_2_MODEL: ${BACKUP_LLM_2_MODEL:-nvidia/nemotron-3-ultra-550b-a55b:free}
       # 4. Local Ollama (Emergency fallback or Admin explicit override)
       OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
-      OLLAMA_DEFAULT_MODEL: ${OLLAMA_DEFAULT_MODEL:-llama-3.1-8B}
+      OLLAMA_DEFAULT_MODEL: ${OLLAMA_DEFAULT_MODEL:-qwen3.5:4b}
       # Production safety: never return fake mock answers; return clean overloaded message
       ALLOW_MOCK_FALLBACK: ${ALLOW_MOCK_FALLBACK:-false}
       OVERLOADED_MESSAGE: ${OVERLOADED_MESSAGE:-AI models are currently overloaded. Your request will be processed later.}
