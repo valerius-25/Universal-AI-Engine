@@ -63,11 +63,21 @@ def _default_sales_zero_leads_guidance(goal: str) -> tuple[str, list[str]]:
 def _parse_json_safely(raw: str) -> dict[str, Any]:
     text = (raw or "").strip()
     if text.startswith("```"):
-        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL)
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text, flags=re.DOTALL).strip()
     try:
         parsed = json.loads(text)
         return parsed if isinstance(parsed, dict) else {"summary": text[:500]}
     except Exception:
+        # Try extracting the outermost JSON object if surrounded by extra prose
+        start = text.find("{")
+        end = text.rfind("}")
+        if start != -1 and end > start:
+            try:
+                parsed = json.loads(text[start : end + 1])
+                if isinstance(parsed, dict):
+                    return parsed
+            except Exception:
+                pass
         return {"summary": text[:500]}
 
 
@@ -385,8 +395,9 @@ class SalesAgent(BaseAgent):
                 "You are a B2B Sales Strategist fluent in Armenian (հայերեն), Russian, and English. "
                 "Always write all text values in the same language as the user's goal (use clear, natural "
                 "business Armenian when the goal is in Armenian), while keeping JSON keys strictly in English. "
+                "Be concise so the JSON is never truncated: keep summary to 2-3 sentences and each fit_reason to 1 short sentence. "
                 "Evaluate each discovered lead for B2B deal fit against the user's goal/offer (mark irrelevant "
-                "leads as not_fit), analyze customer/sales history, and return JSON with keys: "
+                "leads as not_fit), analyze customer/sales history, and return strict valid JSON with keys: "
                 "summary, lead_evaluations (list of {company_name, fit_verdict ('high'|'medium'|'low'|'not_fit'), "
                 "fit_reason}), recommended_next_step, proposed_deal_stage, proposed_probability (0-100), risk_factors (list)."
             )

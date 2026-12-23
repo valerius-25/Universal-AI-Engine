@@ -15,7 +15,7 @@ default:
   fallback_provider: ollama
   fallback_model: qwen3.5:4b
   temperature: 0.2
-  max_tokens: 1200
+  max_tokens: 2400
   timeout_seconds: 30
   max_retries: 1
 
@@ -26,7 +26,7 @@ agents:
     fallback_provider: ollama
     fallback_model: qwen3.5:4b
     temperature: 0.1
-    max_tokens: 1200
+    max_tokens: 2000
     timeout_seconds: 25
     max_retries: 1
 
@@ -36,7 +36,7 @@ agents:
     fallback_provider: ollama
     fallback_model: qwen3.5:4b
     temperature: 0.2
-    max_tokens: 1400
+    max_tokens: 3000
     timeout_seconds: 30
     max_retries: 1
 
@@ -46,7 +46,7 @@ agents:
     fallback_provider: ollama
     fallback_model: qwen3.5:4b
     temperature: 0.15
-    max_tokens: 1200
+    max_tokens: 2400
     timeout_seconds: 30
     max_retries: 1
 
@@ -56,7 +56,7 @@ agents:
     fallback_provider: ollama
     fallback_model: qwen3.5:4b
     temperature: 0.1
-    max_tokens: 1600
+    max_tokens: 2800
     timeout_seconds: 35
     max_retries: 1
 

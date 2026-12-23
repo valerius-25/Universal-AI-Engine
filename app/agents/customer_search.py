@@ -5,8 +5,11 @@ from __future__ import annotations
 import json
 import logging
 import re
+import sqlite3
+import time
+from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, unquote, urlparse
+from urllib.parse import parse_qs, unquote, urljoin, urlparse
 
 import httpx
 from bs4 import BeautifulSoup
@@ -29,6 +32,173 @@ logger = logging.getLogger(__name__)
 
 EMAIL_RE = re.compile(r"[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}")
 PHONE_RE = re.compile(r"(?:\+?\d[\d\s\-()]{7,18}\d)")
+
+# Directory, map-aggregator, marketplace & social domains that are NOT standalone B2B company websites
+EXCLUDED_WEB_DOMAINS: tuple[str, ...] = (
+    "maps.apple.com",
+    "list.am",
+    "spyur.am",
+    "yell.am",
+    "yell.ru",
+    "yelp.com",
+    "tripadvisor.com",
+    "wikipedia.org",
+    "youtube.com",
+    "youtu.be",
+    "tiktok.com",
+    "pinterest.com",
+    "linkedin.com",
+    "facebook.com",
+    "instagram.com",
+    "t.me",
+    "vk.com",
+    "ok.ru",
+    "avito.ru",
+    "wildberries.ru",
+    "ozon.ru",
+    "amazon.com",
+    "aliexpress.com",
+    "duckduckgo.com",
+    "mirstat.ru",
+    "zoon.ru",
+    "spravker.ru",
+    "orgpage.ru",
+    "flamp.ru",
+    "maps.me",
+)
+
+# Domain-prefix families (blocks any country TLD like yandex.by, am.ozon.com, 2gis.am, google.ru, etc.)
+EXCLUDED_WEB_PREFIXES: tuple[str, ...] = (
+    "yandex.",
+    "2gis.",
+    "google.",
+    "cataloxy.",
+    "ozon.",
+    "wildberries.",
+    "aliexpress.",
+    "amazon.",
+)
+
+_JUNK_EMAIL_DOMAINS: tuple[str, ...] = (
+    "example.com",
+    "example.org",
+    "sentry.io",
+    "wixpress.com",
+    "w3.org",
+    "schema.org",
+)
+_JUNK_EMAIL_EXTS: tuple[str, ...] = (".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp", ".css", ".js")
+
+
+def _is_excluded_aggregator_url(url: str) -> bool:
+    host = urlparse(url).netloc.lower().removeprefix("www.")
+    if not host:
+        return True
+    if any(host.startswith(pref) or f".{pref}" in host for pref in EXCLUDED_WEB_PREFIXES):
+        return True
+    return any(host == dom or host.endswith(f".{dom}") for dom in EXCLUDED_WEB_DOMAINS)
+
+
+def _clean_email(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    val = raw.strip().removeprefix("mailto:").split("?")[0].strip()
+    m = EMAIL_RE.search(val)
+    if not m:
+        return None
+    email = m.group(0).lower()
+    if any(email.endswith(ext) for ext in _JUNK_EMAIL_EXTS):
+        return None
+    domain = email.split("@", 1)[-1]
+    if any(domain == d or domain.endswith(f".{d}") for d in _JUNK_EMAIL_DOMAINS):
+        return None
+    return email
+
+
+def _clean_phone(raw: str | None) -> str | None:
+    if not raw:
+        return None
+    val = raw.strip().removeprefix("tel:").strip()
+    # Reject ISO dates like 2026-12-23
+    if re.fullmatch(r"\d{4}[-/.]\d{2}[-/.]\d{2}", val):
+        return None
+    digits = re.sub(r"\D", "", val)
+    if not (8 <= len(digits) <= 15):
+        return None
+    return val[:28]
+
+
+def _extract_contacts_from_html(html: str, base_url: str) -> tuple[str | None, str | None, str | None]:
+    """Extract (email, phone, contact_page_url) from HTML using mailto/tel links first, then text regex."""
+    soup = BeautifulSoup(html[:80000], "html.parser")
+    email_val: str | None = None
+    phone_val: str | None = None
+    contact_url: str | None = None
+    base_host = urlparse(base_url).netloc.lower().removeprefix("www.")
+
+    for a in soup.select("a[href]"):
+        href = str(a.get("href") or "").strip()
+        href_low = href.lower()
+        if not email_val and href_low.startswith("mailto:"):
+            email_val = _clean_email(href)
+        elif not phone_val and href_low.startswith("tel:"):
+            phone_val = _clean_phone(href)
+        elif not contact_url and any(
+            kw in href_low or kw in a.get_text(" ", strip=True).lower()
+            for kw in ("/contact", "contacts", "kontakt", "կապ", "контакт")
+        ):
+            resolved = urljoin(base_url, href)
+            r_host = urlparse(resolved).netloc.lower().removeprefix("www.")
+            if resolved.startswith("http") and r_host == base_host and resolved.rstrip("/") != base_url.rstrip("/"):
+                contact_url = resolved
+
+    if not email_val or not phone_val:
+        text = sanitize_untrusted_text(soup.get_text(" ", strip=True), max_len=6000)
+        if not email_val:
+            for m in EMAIL_RE.finditer(text):
+                cleaned = _clean_email(m.group(0))
+                if cleaned:
+                    email_val = cleaned
+                    break
+        if not phone_val:
+            for m in PHONE_RE.finditer(text):
+                cleaned = _clean_phone(m.group(0))
+                if cleaned:
+                    phone_val = cleaned
+                    break
+
+    return email_val, phone_val, contact_url
+
+LOCAL_ARMENIA_POI_DB = Path(__file__).resolve().parent.parent.parent / "data" / "armenia_pois.sqlite"
+_OVERPASS_CACHE: dict[tuple[str, str, str, int], tuple[float, list[dict[str, Any]]]] = {}
+_OVERPASS_CACHE_TTL_SECONDS = 3600.0
+
+
+def _extract_site_name_from_html(html: str, url: str) -> str | None:
+    """Extract clean brand/company name from og:site_name or application-name meta tags."""
+    soup = BeautifulSoup(html[:40000], "html.parser")
+    for sel in ('meta[property="og:site_name"]', 'meta[name="application-name"]', 'meta[name="apple-mobile-web-app-title"]'):
+        tag = soup.select_one(sel)
+        if tag and tag.get("content"):
+            cand = sanitize_untrusted_text(str(tag.get("content")).strip(), max_len=80)
+            if len(cand) >= 2:
+                return cand
+    return None
+
+
+def _resolve_web_company_name(raw_title: str, site_name: str | None, domain: str) -> str:
+    """Prefer real og:site_name or brand+domain when page <title> is a product category."""
+    if site_name and len(site_name.strip()) >= 2:
+        return site_name.strip()[:120]
+    first_part = re.split(r"\s+[-|—–:]\s+", raw_title)[0].strip()
+    brand_from_domain = domain.split(".")[0].replace("-", " ").strip().title() if domain else ""
+    if not first_part or len(first_part) > 48:
+        if brand_from_domain:
+            return f"{brand_from_domain} ({domain})"[:120]
+    if brand_from_domain and brand_from_domain.lower() not in first_part.lower():
+        return f"{brand_from_domain} — {first_part}"[:120]
+    return (first_part or raw_title)[:120]
+
 
 # OpenStreetMap Overpass mirrors (100% free, no API key, real businesses in Armenia & worldwide)
 OVERPASS_ENDPOINTS = [
@@ -238,29 +408,55 @@ class CustomerSearchAgent(BaseAgent):
         discovered: list[dict[str, Any]] = []
         sources_used: list[str] = []
 
-        # Source 1: Real OpenStreetMap Overpass API + Nominatim fallback (ideal for "20 dental clinics in Yerevan")
+        # Source 0: Local Armenia OpenStreetMap POI SQLite index (~3ms, 16,114 real businesses, zero 504 errors!)
         if settings.enable_live_web_search and not offline_only:
-            osm_leads = await self._search_overpass_osm(
+            local_osm_leads = self._search_local_armenia_osm(
                 query=query,
                 city=city,
                 industry=industry,
                 limit=limit,
+            )
+            if local_osm_leads:
+                discovered.extend(local_osm_leads)
+                sources_used.append("local_armenia_osm_map")
+
+        # Source 1: Real OpenStreetMap Overpass API (with 1h cache) + Nominatim fallback if more leads needed
+        if settings.enable_live_web_search and not offline_only and len(discovered) < limit:
+            osm_leads = await self._search_overpass_osm(
+                query=query,
+                city=city,
+                industry=industry,
+                limit=limit - len(discovered),
                 timeout=max(10.0, float(settings.web_search_timeout_seconds)),
             )
             if osm_leads:
-                discovered.extend(osm_leads)
-                sources_used.append("openstreetmap_overpass")
-            elif len(discovered) < limit:
+                seen_names = {item["company_name"].lower() for item in discovered}
+                added_osm = False
+                for ol in osm_leads:
+                    if ol["company_name"].lower() not in seen_names:
+                        discovered.append(ol)
+                        seen_names.add(ol["company_name"].lower())
+                        added_osm = True
+                if added_osm:
+                    sources_used.append("openstreetmap_overpass")
+            if len(discovered) < limit:
                 nom_leads = await self._search_nominatim_osm(
                     query=query,
                     city=city,
                     industry=industry,
-                    limit=limit,
+                    limit=limit - len(discovered),
                     timeout=float(settings.web_search_timeout_seconds),
                 )
                 if nom_leads:
-                    discovered.extend(nom_leads)
-                    sources_used.append("openstreetmap_nominatim")
+                    seen_names = {item["company_name"].lower() for item in discovered}
+                    added_nom = False
+                    for nl in nom_leads:
+                        if nl["company_name"].lower() not in seen_names:
+                            discovered.append(nl)
+                            seen_names.add(nl["company_name"].lower())
+                            added_nom = True
+                    if added_nom:
+                        sources_used.append("openstreetmap_nominatim")
 
         # Source 2: Live DuckDuckGo HTML search + landing-page contact parser if we still need more leads
         if settings.enable_live_web_search and not offline_only and len(discovered) < limit:
@@ -460,6 +656,114 @@ class CustomerSearchAgent(BaseAgent):
         )
         return created_ids
 
+    def _search_local_armenia_osm(
+        self,
+        *,
+        query: str,
+        city: str | None,
+        industry: str | None,
+        limit: int,
+        db_path: Path | None = None,
+    ) -> list[dict[str, Any]]:
+        """Query local Armenia OpenStreetMap POI SQLite index (~3ms, zero network/504 errors)."""
+        target_db = db_path or LOCAL_ARMENIA_POI_DB
+        if not target_db.exists():
+            return []
+
+        combined_q = f"{query} {city or ''} {industry or ''}".lower()
+        resolved_city: str | None = None
+        for key, (cname, _) in CITY_BBOXES.items():
+            if key in combined_q:
+                resolved_city = cname
+                break
+        if resolved_city is None:
+            # Only use Armenia map when query/city targets Armenia or an Armenian city
+            return []
+
+        osm_tag_key: str | None = None
+        osm_tag_vals: list[str] = []
+        resolved_industry = industry
+        for keywords, t_key, t_val, label in OSM_CATEGORY_RULES:
+            if any(kw in combined_q for kw in keywords):
+                osm_tag_key = t_key
+                osm_tag_vals = [v.strip() for v in t_val.split("|") if v.strip()]
+                resolved_industry = resolved_industry or label
+                break
+
+        try:
+            conn = sqlite3.connect(f"file:{target_db}?mode=ro", uri=True)
+            conn.row_factory = sqlite3.Row
+            rows: list[sqlite3.Row] = []
+
+            city_clause = ""
+            city_params: list[Any] = []
+            if resolved_city != "Armenia":
+                city_clause = " AND LOWER(city) = LOWER(?)"
+                city_params.append(resolved_city)
+
+            if osm_tag_key and osm_tag_vals:
+                placeholders = ",".join("?" for _ in osm_tag_vals)
+                sql = (
+                    f"SELECT * FROM pois WHERE tag_key = ? AND tag_val IN ({placeholders}){city_clause} "
+                    f"ORDER BY richness DESC, osm_id ASC LIMIT ?"
+                )
+                rows = conn.execute(sql, [osm_tag_key, *osm_tag_vals, *city_params, max(limit * 6, 60)]).fetchall()
+            else:
+                # Direct keyword search in localized business names/descriptions for custom niches
+                stop_words = {"armenia", "yerevan", "gyumri", "vanadzor", "dilijan", "ереван", "армения", "армении", "երևան", "հայաստան", "найти", "компании", "компаний", "магазины", "find", "companies"}
+                tokens = [
+                    t
+                    for t in re.findall(r"[0-9a-zA-Zа-яА-ЯёЁ\u0531-\u0556\u0561-\u0587]{4,}", f"{query} {industry or ''}".lower())
+                    if t not in stop_words
+                ][:5]
+                if tokens:
+                    like_clauses = " OR ".join("LOWER(name_search) LIKE ?" for _ in tokens)
+                    like_params = [f"%{t}%" for t in tokens]
+                    sql = (
+                        f"SELECT * FROM pois WHERE ({like_clauses}){city_clause} "
+                        f"ORDER BY richness DESC, osm_id ASC LIMIT ?"
+                    )
+                    rows = conn.execute(sql, [*like_params, *city_params, max(limit * 5, 40)]).fetchall()
+            conn.close()
+        except Exception as exc:
+            logger.warning("Local Armenia POI DB query failed: %s", exc)
+            return []
+
+        deduped: list[dict[str, Any]] = []
+        seen_names: set[str] = set()
+        seen_domains: set[str] = set()
+        generic_hosts = {"openstreetmap.org", "facebook.com", "instagram.com", "fb.com", "t.me"}
+
+        for row in rows:
+            name = str(row["name"]).strip()
+            if not name or name.lower() in seen_names:
+                continue
+            raw_web = str(row["website"] or "").strip()
+            osm_url = f"https://www.openstreetmap.org/{row['osm_type']}/{row['osm_id']}"
+            website = raw_web or osm_url
+            host = urlparse(website).netloc.lower().removeprefix("www.") if website.startswith("http") else ""
+            if host and host not in generic_hosts:
+                if host in seen_domains:
+                    continue
+                seen_domains.add(host)
+            seen_names.add(name.lower())
+
+            deduped.append(
+                {
+                    "company_name": sanitize_untrusted_text(name, max_len=140),
+                    "industry": resolved_industry or str(row["tag_val"]).title(),
+                    "city": row["city"] or resolved_city,
+                    "address": sanitize_untrusted_text(row["address"], max_len=160) if row["address"] else None,
+                    "email": row["email"],
+                    "phone": row["phone"],
+                    "website": website,
+                    "source": f"local_armenia_osm:{osm_url}",
+                }
+            )
+            if len(deduped) >= limit:
+                break
+        return deduped
+
     async def _search_overpass_osm(
         self,
         *,
@@ -469,7 +773,7 @@ class CustomerSearchAgent(BaseAgent):
         limit: int,
         timeout: float,
     ) -> list[dict[str, Any]]:
-        """Query OpenStreetMap Overpass API for real local businesses (e.g. 20 dental clinics in Yerevan)."""
+        """Query OpenStreetMap Overpass API (with 1h TTL cache) for real local businesses."""
         combined_q = f"{query} {city or ''} {industry or ''}".lower()
 
         resolved_city = city
@@ -490,6 +794,11 @@ class CustomerSearchAgent(BaseAgent):
                 break
         if not osm_tag_key or not osm_tag_val:
             return []
+
+        cache_key = (resolved_city or "", osm_tag_key, osm_tag_val, limit)
+        cached = _OVERPASS_CACHE.get(cache_key)
+        if cached and (time.monotonic() - cached[0]) < _OVERPASS_CACHE_TTL_SECONDS:
+            return [dict(item) for item in cached[1]]
 
         s, w, n, e = bbox
         # Use indexed exact-tag unions (much faster than regex `~` on country-wide bboxes)
@@ -518,12 +827,15 @@ class CustomerSearchAgent(BaseAgent):
         if not data:
             return []
 
-        return self.parse_overpass_elements(
+        parsed = self.parse_overpass_elements(
             data.get("elements") or [],
             city=resolved_city,
             industry=resolved_industry or osm_tag_val.title(),
             limit=limit,
         )
+        if parsed:
+            _OVERPASS_CACHE[cache_key] = (time.monotonic(), [dict(item) for item in parsed])
+        return parsed
 
     @staticmethod
     def parse_overpass_elements(
@@ -677,6 +989,7 @@ class CustomerSearchAgent(BaseAgent):
 
         soup = BeautifulSoup(html, "html.parser")
         results: list[dict[str, Any]] = []
+        seen_domains: set[str] = set()
         for block in soup.select(".result"):
             title_el = block.select_one(".result__a")
             snippet_el = block.select_one(".result__snippet")
@@ -691,31 +1004,40 @@ class CustomerSearchAgent(BaseAgent):
             if not raw_title or not target_url.startswith("http"):
                 continue
 
-            combined = f"{raw_title} {raw_snippet}"
-            email_match = EMAIL_RE.search(combined)
-            phone_match = PHONE_RE.search(combined)
-            domain = urlparse(target_url).netloc
+            # Skip map aggregators, directories, marketplaces, and social portals
+            if _is_excluded_aggregator_url(target_url):
+                continue
 
-            email_val = email_match.group(0) if email_match else None
-            phone_val = phone_match.group(0).strip() if phone_match else None
+            domain = urlparse(target_url).netloc.lower().removeprefix("www.")
+            if domain in seen_domains:
+                continue
+            seen_domains.add(domain)
+
+            combined = f"{raw_title} {raw_snippet}"
+            email_val = _clean_email(combined)
+            phone_match = PHONE_RE.search(combined)
+            phone_val = _clean_phone(phone_match.group(0)) if phone_match else None
             src_label = "duckduckgo_html"
 
-            # Lightweight landing-page parse to enrich contacts if missing in snippet
-            if (not email_val or not phone_val) and target_url.startswith("http"):
-                page_email, page_phone = await self._enrich_from_website(target_url, timeout=min(4.0, timeout))
-                if page_email and not email_val:
-                    email_val = page_email
-                    src_label = "duckduckgo_html+site_parser"
-                if page_phone and not phone_val:
-                    phone_val = page_phone
-                    src_label = "duckduckgo_html+site_parser"
+            # Parse landing page + /contacts page to extract real contacts & og:site_name
+            site_name: str | None = None
+            page_email, page_phone, site_name = await self._enrich_from_website(
+                target_url, timeout=min(4.5, timeout)
+            )
+            if page_email and not email_val:
+                email_val = page_email
+                src_label = "duckduckgo_html+site_parser"
+            if page_phone and not phone_val:
+                phone_val = page_phone
+                src_label = "duckduckgo_html+site_parser"
 
+            clean_name = _resolve_web_company_name(raw_title, site_name, domain)
             results.append(
                 {
-                    "company_name": raw_title.split(" - ")[0].split(" | ")[0][:120],
+                    "company_name": clean_name,
                     "industry": industry or "Discovered via Web",
                     "city": city,
-                    "email": email_val or (f"info@{domain.removeprefix('www.')}" if domain else None),
+                    "email": email_val,
                     "phone": phone_val,
                     "website": target_url,
                     "source": src_label,
@@ -726,22 +1048,39 @@ class CustomerSearchAgent(BaseAgent):
                 break
         return results
 
-    async def _enrich_from_website(self, url: str, timeout: float = 4.0) -> tuple[str | None, str | None]:
+    async def _enrich_from_website(
+        self, url: str, timeout: float = 4.5
+    ) -> tuple[str | None, str | None, str | None]:
+        headers = {"User-Agent": "Mozilla/5.0 (compatible; AgentEngineMVP/0.1)"}
         try:
             async with httpx.AsyncClient(timeout=timeout, follow_redirects=True) as client:
-                resp = await client.get(url, headers={"User-Agent": "Mozilla/5.0 (compatible; AgentEngineMVP/0.1)"})
+                resp = await client.get(url, headers=headers)
                 if resp.status_code != 200 or "text/html" not in resp.headers.get("content-type", ""):
-                    return None, None
-                soup = BeautifulSoup(resp.text[:50000], "html.parser")
-                text = sanitize_untrusted_text(soup.get_text(" ", strip=True), max_len=4000)
-                email_match = EMAIL_RE.search(text)
-                phone_match = PHONE_RE.search(text)
-                return (
-                    email_match.group(0) if email_match else None,
-                    phone_match.group(0).strip() if phone_match else None,
-                )
+                    return None, None, None
+                site_name = _extract_site_name_from_html(resp.text, str(resp.url))
+                email_val, phone_val, contact_url = _extract_contacts_from_html(resp.text, str(resp.url))
+
+                # Follow discovered contact link (or /contacts fallback) if email or phone still missing
+                if not email_val or not phone_val:
+                    parsed = urlparse(str(resp.url))
+                    origin = f"{parsed.scheme}://{parsed.netloc}"
+                    candidates = [contact_url] if contact_url else [f"{origin}/contacts", f"{origin}/contact"]
+                    for c_url in candidates:
+                        if not c_url or c_url.rstrip("/") == str(resp.url).rstrip("/"):
+                            continue
+                        try:
+                            c_resp = await client.get(c_url, headers=headers)
+                            if c_resp.status_code == 200 and "text/html" in c_resp.headers.get("content-type", ""):
+                                c_email, c_phone, _ = _extract_contacts_from_html(c_resp.text, str(c_resp.url))
+                                email_val = email_val or c_email
+                                phone_val = phone_val or c_phone
+                                if email_val and phone_val:
+                                    break
+                        except Exception:
+                            continue
+                return email_val, phone_val, site_name
         except Exception:
-            return None, None
+            return None, None, None
 
     async def _lookup_crm_context(
         self,

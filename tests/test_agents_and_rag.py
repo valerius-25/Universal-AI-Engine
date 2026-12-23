@@ -396,6 +396,7 @@ async def test_customer_search_live_mode_does_not_pad_with_demo_directory(test_e
             }
         ]
 
+    monkeypatch.setattr(CustomerSearchAgent, "_search_local_armenia_osm", lambda self, **kwargs: [])
     monkeypatch.setattr(CustomerSearchAgent, "_search_overpass_osm", fake_overpass)
     monkeypatch.setattr(CustomerSearchAgent, "_search_nominatim_osm", fake_nominatim)
     monkeypatch.setattr(CustomerSearchAgent, "_search_duckduckgo", fake_ddg)
@@ -570,6 +571,62 @@ def test_relevance_aware_lead_scoring_rejects_wrong_industry_even_with_full_cont
     )
     assert s_good >= 80
     assert s_bad < 50
+
+
+def test_duckduckgo_aggregator_filter_and_html_contact_parser():
+    """Verify aggregator URLs are excluded, mailto/tel + contact link extracted, and junk emails rejected."""
+    from app.agents.customer_search import _extract_contacts_from_html, _is_excluded_aggregator_url
+
+    assert _is_excluded_aggregator_url("https://2gis.am/ru/yerevan/search/electro") is True
+    assert _is_excluded_aggregator_url("https://yandex.ru/maps/10262/yerevan/category/123/") is True
+    assert _is_excluded_aggregator_url("https://www.list.am/category/56") is True
+    assert _is_excluded_aggregator_url("https://idealsystem.am/") is False
+    assert _is_excluded_aggregator_url("https://totaltools.am/catalog") is False
+
+    html = """
+    <html><body>
+      <img src="logo@2x.png" />
+      <p>Debug: error@sentry.io</p>
+      <a href="mailto:sales@idealsystem.am?subject=B2B">Email us</a>
+      <a href="tel:+374 11 555-525">Call</a>
+      <a href="/contacts">Контакты</a>
+    </body></html>
+    """
+    email, phone, contact_url = _extract_contacts_from_html(html, "https://idealsystem.am/")
+    assert email == "sales@idealsystem.am"
+    assert phone == "+374 11 555-525"
+    assert contact_url == "https://idealsystem.am/contacts"
+
+
+def test_local_armenia_osm_sqlite_search_and_site_name_resolver():
+    """Verify local Armenia POI SQLite index returns fast distinct leads and og:site_name resolver cleans titles."""
+    from app.agents.customer_search import CustomerSearchAgent, LOCAL_ARMENIA_POI_DB, _resolve_web_company_name
+
+    assert _resolve_web_company_name("Автоматы и УЗО купить", "ITProjects", "itprojects.am") == "ITProjects"
+    assert "Energypro" in _resolve_web_company_name("Legrand", None, "energypro.am")
+
+    if LOCAL_ARMENIA_POI_DB.exists():
+        agent = CustomerSearchAgent()
+        elec = agent._search_local_armenia_osm(
+            query="магазины электротоваров автоматы УЗО в Армении",
+            city="Armenia",
+            industry="Electrical & Hardware",
+            limit=5,
+        )
+        assert len(elec) == 5
+        assert all(item["source"].startswith("local_armenia_osm:") for item in elec)
+        assert sum(1 for item in elec if item["phone"]) >= 4
+
+        # Non-Armenian city must NOT return Armenian businesses
+        berlin = agent._search_local_armenia_osm(
+            query="electrical stores",
+            city="Berlin",
+            industry="Electrical & Hardware",
+            limit=5,
+        )
+        assert berlin == []
+
+
 
 
 
